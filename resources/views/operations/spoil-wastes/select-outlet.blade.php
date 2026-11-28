@@ -14,6 +14,9 @@
     <x-sf.card>
         <form method="POST" action="{{ route('operations.spoil-wastes.set-outlet') }}" class="space-y-3 p-1">
             @csrf
+            @if($next)
+                <input type="hidden" name="next" value="{{ $next }}">
+            @endif
             @foreach($outlets as $outlet)
                 <label class="flex items-center gap-3 rounded-xl border border-gray-100 px-4 py-3 cursor-pointer hover:bg-gray-50 transition-colors">
                     <input type="radio" name="outlet_id" value="{{ $outlet->id }}" class="text-primary-700"

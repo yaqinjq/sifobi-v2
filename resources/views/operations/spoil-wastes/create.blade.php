@@ -208,6 +208,9 @@ function spoilForm() {
             // Super Admin, outlet staf selalu diambil dari akunnya sendiri.
             const outletId = this.$root.querySelector('select[name="outlet_id"]')?.value;
             if (outletId) url.searchParams.set('outlet_id', outletId);
+            // Role atas memilih departemen di form -- saran item ikut departemen itu.
+            const departmentId = this.$root.querySelector('select[name="department_id"]')?.value;
+            if (departmentId) url.searchParams.set('department_id', departmentId);
 
             const response = await fetch(url.toString(), { headers: { Accept: 'application/json' } });
             row.searchResults = await response.json();

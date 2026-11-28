@@ -8,12 +8,35 @@
 
 <div class="px-4 py-5 pb-28 lg:px-6 lg:py-6 max-w-3xl mx-auto w-full space-y-6">
 
+    {{-- v2.73 --}}
+    <x-sf.card>
+        <x-slot:header>
+            <div class="flex items-center justify-between flex-wrap gap-2">
+                <h3 class="font-heading font-bold text-gray-900">v2.73 &mdash; 28 November 2026</h3>
+                <span class="badge-info text-xs">Terbaru</span>
+            </div>
+        </x-slot:header>
+        <div class="px-4 pb-4 space-y-3 text-sm">
+            <div>
+                <p class="font-semibold text-gray-800 mb-1.5">Perbaikan Bug</p>
+                <ul class="space-y-1 text-gray-600 pl-4 list-disc">
+                    <li><strong>Catat Spoil berputar terus ke halaman "Pilih Outlet Aktif"</strong> -- akun role atas dengan beberapa outlet dan tanpa departemen tidak pernah bisa sampai ke form Catat: setiap kali memilih outlet, kembali ke daftar, lalu menekan Catat lagi dilempar ke pemilih outlet lagi. Sudah diperbaiki; hal yang sama juga terjadi di Isi Massal dan sudah ikut diperbaiki. Setelah memilih outlet dari tombol Catat/Isi Massal, sekarang langsung masuk ke formnya</li>
+                </ul>
+            </div>
+            <div>
+                <p class="font-semibold text-gray-800 mb-1.5">Peningkatan</p>
+                <ul class="space-y-1 text-gray-600 pl-4 list-disc">
+                    <li><strong>Role atas bisa mencatat spoil untuk departemen mana pun</strong> -- akun dengan izin "Lihat Spoil Semua Outlet &amp; Dept." memilih Departemen di form Catat Spoil dan Isi Massal, untuk membantu memasukkan data yang dikirim departemen outlet. Outlet tetap terbatas pada outlet yang ditugaskan ke akunnya; saran item mengikuti departemen yang dipilih. Staff biasa tetap terkunci ke departemennya sendiri, dan akun staff tanpa departemen kini mendapat pesan yang jelas, bukan berputar-putar</li>
+                </ul>
+            </div>
+        </div>
+    </x-sf.card>
+
     {{-- v2.72 --}}
     <x-sf.card>
         <x-slot:header>
             <div class="flex items-center justify-between flex-wrap gap-2">
                 <h3 class="font-heading font-bold text-gray-900">v2.72 &mdash; 20 November 2026</h3>
-                <span class="badge-info text-xs">Terbaru</span>
             </div>
         </x-slot:header>
         <div class="px-4 pb-4 space-y-3 text-sm">

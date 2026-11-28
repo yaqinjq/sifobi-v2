@@ -85,6 +85,78 @@ trait EnforcesSuperAdminScope
     }
 
     /**
+     * Role atas (izin view_all_spoil) memilih DEPARTEMEN sendiri per catatan
+     * spoil -- membantu memasukkan data kiriman departemen outlet (keputusan
+     * user 2026-11-28). Outlet tetap dibatasi outlet akunnya. Approve/tolak/
+     * hapus TIDAK ikut melebar (tetap hasValidSpoilScope()).
+     */
+    private function picksSpoilDepartment(Request $request): bool
+    {
+        $user = $request->user();
+
+        return $user !== null && ! $this->isSuperAdmin($request) && $user->can('view_all_spoil');
+    }
+
+    /**
+     * Outlet yang dipakai MENCATAT spoil utk non-superadmin. Akun role atas
+     * tanpa outlet sama sekali (akses global) memilih outlet di form --
+     * divalidasi milik tenant oleh pemanggil.
+     */
+    private function spoilRecordingOutletId(Request $request): ?int
+    {
+        $effective = $this->effectiveSpoilOutletId($request);
+
+        if ($effective !== null) {
+            return $effective;
+        }
+
+        if ($this->picksSpoilDepartment($request) && $request->user()->accessibleOutletIds() === []) {
+            return $request->integer('outlet_id') ?: null;
+        }
+
+        return null;
+    }
+
+    /**
+     * Boleh membuka form Catat Spoil / Isi Massal? Beda dari
+     * hasValidSpoilScope(): role atas tidak butuh departemen di akunnya.
+     */
+    private function canRecordSpoil(Request $request): bool
+    {
+        if ($this->isSuperAdmin($request)) {
+            return true;
+        }
+
+        if ($this->picksSpoilDepartment($request)) {
+            return $this->effectiveSpoilOutletId($request) !== null
+                || $request->user()->accessibleOutletIds() === [];
+        }
+
+        return $this->hasValidSpoilScope($request);
+    }
+
+    /**
+     * Respons saat form Catat/Isi Massal belum bisa dibuka. Pemilih outlet
+     * HANYA kalau yang kurang memang outlet -- kalau yang kurang departemen,
+     * memilih outlet tidak akan pernah memperbaikinya (dulu jadi loop tanpa
+     * akhir: Catat -> pilih outlet -> daftar -> Catat -> pilih outlet ...).
+     */
+    private function spoilRecordingBlockedResponse(Request $request, string $next): \Illuminate\Http\RedirectResponse
+    {
+        $user = $request->user();
+
+        if ($user?->hasMultipleOutlets() && $this->effectiveSpoilOutletId($request) === null) {
+            return redirect()->route('operations.spoil-wastes.select-outlet', ['next' => $next]);
+        }
+
+        if ($this->effectiveSpoilOutletId($request) !== null && ! $user?->department_id) {
+            abort(403, 'Akun Anda belum punya Departemen, jadi belum bisa mencatat spoil. Minta Super Admin mengisi Departemen akun Anda di Manajemen User.');
+        }
+
+        abort(403, 'Akun Anda belum ditetapkan ke outlet & departemen yang sah untuk mencatat spoil. Hubungi Super Admin.');
+    }
+
+    /**
      * True kalau user non-superadmin tsb punya outlet (lihat
      * effectiveSpoilOutletId()) DAN department_id yang BENAR-BENAR SAH --
      * bukan cuma kolomnya terisi (ID tidak null), tapi juga outlet/

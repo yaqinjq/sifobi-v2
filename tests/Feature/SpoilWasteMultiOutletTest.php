@@ -64,7 +64,8 @@ test('multi-outlet user without an active outlet selection is fail-closed, not a
 
     $response = $this->actingAs($this->multiOutletUser)->get(route('operations.spoil-wastes.create'));
 
-    $response->assertRedirect(route('operations.spoil-wastes.select-outlet'));
+    // ?next=create -> setelah memilih outlet langsung lanjut ke form Catat.
+    $response->assertRedirect(route('operations.spoil-wastes.select-outlet', ['next' => 'create']));
 });
 
 test('multi-outlet user can explicitly select an active outlet from their own list', function (): void {

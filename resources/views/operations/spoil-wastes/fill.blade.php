@@ -24,18 +24,20 @@
         catat spoil biasa.
     </p>
 
-    @if($isSuperAdmin)
-        <x-sf.card title="1. Pilih Outlet & Departemen">
+    @if($picksDepartment)
+        <x-sf.card :title="$picksOutlet ? '1. Pilih Outlet & Departemen' : '1. Pilih Departemen'">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                    <label class="sf-label">Outlet</label>
-                    <select x-model="outletId" class="sf-input text-base min-h-11">
-                        <option value="">Pilih outlet</option>
-                        @foreach($outlets as $outlet)
-                            <option value="{{ $outlet->id }}">{{ $outlet->name }}</option>
-                        @endforeach
-                    </select>
-                </div>
+                @if($picksOutlet)
+                    <div>
+                        <label class="sf-label">Outlet</label>
+                        <select x-model="outletId" class="sf-input text-base min-h-11">
+                            <option value="">Pilih outlet</option>
+                            @foreach($outlets as $outlet)
+                                <option value="{{ $outlet->id }}">{{ $outlet->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                @endif
                 <div>
                     <label class="sf-label">Departemen</label>
                     <select x-model="departmentId" class="sf-input text-base min-h-11">
@@ -49,14 +51,14 @@
         </x-sf.card>
     @endif
 
-    <x-sf.card :title="$isSuperAdmin ? '2. Download Template' : '1. Download Template'">
-        <button type="button" @click="downloadTemplate()" :disabled="{{ $isSuperAdmin ? '!outletId || !departmentId' : 'false' }}"
+    <x-sf.card :title="$picksDepartment ? '2. Download Template' : '1. Download Template'">
+        <button type="button" @click="downloadTemplate()" :disabled="{{ $picksOutlet ? '!outletId || !departmentId' : ($picksDepartment ? '!departmentId' : 'false') }}"
                 class="sf-btn-secondary min-h-11 px-4 disabled:opacity-50">
             Download Template
         </button>
     </x-sf.card>
 
-    <x-sf.card :title="$isSuperAdmin ? '3. Upload File' : '2. Upload File'">
+    <x-sf.card :title="$picksDepartment ? '3. Upload File' : '2. Upload File'">
         <form method="POST" action="{{ route('operations.spoil-wastes.fill-import') }}" enctype="multipart/form-data" class="space-y-4">
             @csrf
             <template x-if="outletId"><input type="hidden" name="outlet_id" :value="outletId"></template>

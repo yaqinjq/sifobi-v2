@@ -130,17 +130,8 @@ class SpoilWasteController extends Controller
 
     public function create(Request $request): View|RedirectResponse
     {
-        if (! $this->isSuperAdmin($request) && ! $this->hasValidSpoilScope($request)) {
-            // Akun multi-outlet yang belum pilih outlet aktif di session
-            // ini DIARAHKAN ke halaman pilih outlet (bukan bare 403) --
-            // beda dari akun yang memang tidak punya scope sah sama sekali
-            // (0 outlet/department_id kosong), yang tetap 403 seperti
-            // sebelumnya karena tidak ada apa pun yang bisa dipilih.
-            if ($request->user()?->hasMultipleOutlets()) {
-                return redirect()->route('operations.spoil-wastes.select-outlet');
-            }
-
-            abort(403, 'Akun Anda belum ditetapkan ke outlet & departemen yang sah untuk mencatat spoil. Hubungi Super Admin.');
+        if (! $this->canRecordSpoil($request)) {
+            return $this->spoilRecordingBlockedResponse($request, 'create');
         }
 
         return view('operations.spoil-wastes.create', $this->formData($request));
@@ -170,6 +161,7 @@ class SpoilWasteController extends Controller
         return view('operations.spoil-wastes.select-outlet', [
             'outlets' => $outlets,
             'activeOutletId' => (int) session('spoil_active_outlet_id', 0),
+            'next' => in_array($request->query('next'), ['create', 'fill'], true) ? $request->query('next') : null,
         ]);
     }
 
@@ -180,12 +172,22 @@ class SpoilWasteController extends Controller
 
         $validated = $request->validate([
             'outlet_id' => ['required', 'integer', Rule::in($user->accessibleOutletIds())],
+            'next' => ['nullable', Rule::in(['create', 'fill'])],
         ]);
 
         session(['spoil_active_outlet_id' => (int) $validated['outlet_id']]);
 
+        // Datang dari "+ Catat"/"Isi Massal" -> langsung lanjut ke sana,
+        // bukan balik ke daftar (dulu terasa seperti "kembali ke halaman
+        // yang sama" & harus tekan Catat lagi).
+        $route = match ($validated['next'] ?? null) {
+            'create' => 'operations.spoil-wastes.create',
+            'fill' => 'operations.spoil-wastes.fill',
+            default => 'operations.spoil-wastes.index',
+        };
+
         return redirect()
-            ->route('operations.spoil-wastes.index')
+            ->route($route)
             ->with('success', 'Outlet aktif untuk Spoil & Waste berhasil diganti.');
     }
 
@@ -200,7 +202,9 @@ class SpoilWasteController extends Controller
         // departemen), akun itu TIDAK PUNYA scope yang valid untuk mencatat
         // spoil sama sekali di bawah kebijakan ini. Lihat laporan workflow
         // yang terdampak di commit message/laporan review.
-        if (! $isSuperAdmin && ! $this->hasValidSpoilScope($request)) {
+        // Role atas (view_all_spoil) tidak butuh departemen di akunnya --
+        // lihat canRecordSpoil().
+        if (! $this->canRecordSpoil($request)) {
             abort(403, 'Akun Anda belum ditetapkan ke outlet & departemen yang sah untuk mencatat spoil. Hubungi Super Admin.');
         }
 
@@ -208,14 +212,17 @@ class SpoilWasteController extends Controller
 
         $validated = $this->validatedBatch($request, $tenantId, $isSuperAdmin);
 
-        // outlet_id/department_id yang DIKIRIM CLIENT cuma dipakai untuk
-        // SUPER_ADMIN -- untuk staf non-superadmin (sudah dipastikan
-        // outlet+departemen-nya sah di atas), nilai dari akun mereka SELALU
-        // menang, apa pun yang ada di form/request (jaga-jaga dari form yang
-        // dimanipulasi, bukan cuma percaya UI dropdown yang sudah dibatasi).
+        // outlet_id yang DIKIRIM CLIENT cuma dipakai untuk SUPER_ADMIN (dan
+        // role atas akses global) -- selain itu outlet aktif akun SELALU
+        // menang (jaga-jaga form yang dimanipulasi). department_id kiriman
+        // client cuma dipakai Super Admin & role atas; staf biasa selalu
+        // departemen akunnya sendiri.
         if (! $isSuperAdmin) {
-            $validated['outlet_id'] = (int) $this->effectiveSpoilOutletId($request);
-            $validated['department_id'] = (int) $user->department_id;
+            $validated['outlet_id'] = (int) $this->spoilRecordingOutletId($request);
+
+            if (! $this->picksSpoilDepartment($request)) {
+                $validated['department_id'] = (int) $user->department_id;
+            }
         }
 
         $spoils = [];
@@ -484,8 +491,18 @@ class SpoilWasteController extends Controller
         $search = $request->string('q')->trim()->toString();
         $isSuperAdmin = $this->isSuperAdmin($request);
         $userDepartmentId = $request->user()->department_id;
+        $picksDepartment = $this->picksSpoilDepartment($request);
 
-        if ($isSuperAdmin) {
+        // Departemen yang membatasi hasil: Super Admin bebas; role atas
+        // mengikuti departemen yang dipilih di form (kosong = semua); staf
+        // biasa selalu departemen akunnya (tanpa departemen = tidak ada).
+        $departmentFilter = match (true) {
+            $isSuperAdmin => null,
+            $picksDepartment => $request->integer('department_id') ?: null,
+            default => $userDepartmentId ?: 0,
+        };
+
+        if ($isSuperAdmin || ($picksDepartment && $request->user()->accessibleOutletIds() === [])) {
             // SUPER_ADMIN boleh lihat saldo outlet mana pun, TAPI outlet
             // yang dipilih harus benar-benar divalidasi milik tenant yang
             // sama -- jangan percaya begitu saja outlet_id dari request
@@ -522,15 +539,15 @@ class SpoilWasteController extends Controller
             // di-spoil konsisten dengan daftar yang dihitung di Opname.
             // Non-superadmin TANPA departemen yang sah (mis. PIC_OUTLET) --
             // fail closed, tidak ada item yang boleh dicari sama sekali.
-            ->when(! $isSuperAdmin, function ($q) use ($userDepartmentId): void {
-                if (! $userDepartmentId) {
+            ->when($departmentFilter !== null, function ($q) use ($departmentFilter): void {
+                if ($departmentFilter === 0) {
                     $q->whereRaw('1 = 0');
 
                     return;
                 }
 
-                $q->where(fn ($dq) => $dq->where('primary_department_id', $userDepartmentId)
-                    ->orWhereHas('departments', fn ($ddq) => $ddq->where('departments.id', $userDepartmentId)));
+                $q->where(fn ($dq) => $dq->where('primary_department_id', $departmentFilter)
+                    ->orWhereHas('departments', fn ($ddq) => $ddq->where('departments.id', $departmentFilter)));
             })
             ->with(['baseUnit', 'inventoryUnit'])
             ->when($search !== '', fn ($query) => $query->where(fn ($inner) => $inner
@@ -616,18 +633,22 @@ class SpoilWasteController extends Controller
     {
         $tenantId = $this->tenantId($request);
         $isSuperAdmin = $this->isSuperAdmin($request);
+        $picksDepartment = $this->picksSpoilDepartment($request);
+        $effectiveOutletId = $this->effectiveSpoilOutletId($request);
 
         return [
+            // Super Admin & role atas akses global (tanpa outlet): semua
+            // outlet; selain itu cuma outlet aktif akunnya.
             'outlets' => Outlet::query()
                 ->where('tenant_id', $tenantId)
                 ->where('status', 'ACTIVE')
-                ->when(! $isSuperAdmin, fn ($q) => $q->where('id', $this->effectiveSpoilOutletId($request)))
+                ->when(! $isSuperAdmin && ! ($picksDepartment && $effectiveOutletId === null), fn ($q) => $q->where('id', $effectiveOutletId))
                 ->orderBy('name')
                 ->get(),
             'departments' => Department::query()
                 ->where('tenant_id', $tenantId)
                 ->where('status', 'ACTIVE')
-                ->when(! $isSuperAdmin, fn ($q) => $q->where('id', $request->user()->department_id))
+                ->when(! $isSuperAdmin && ! $picksDepartment, fn ($q) => $q->where('id', $request->user()->department_id))
                 ->orderBy('name')
                 ->get(),
             'reasonOptions' => [
@@ -648,8 +669,12 @@ class SpoilWasteController extends Controller
     {
         $userDepartmentId = $request->user()->department_id;
 
-        $itemBelongsToDepartment = function (string $attribute, mixed $value, \Closure $fail) use ($tenantId, $userDepartmentId, $isSuperAdmin): void {
-            if ($isSuperAdmin || ! $userDepartmentId) {
+        // Role atas memilih departemen sendiri -- item tidak dibatasi
+        // departemen akunnya (sama seperti Super Admin).
+        $picksDepartment = $this->picksSpoilDepartment($request);
+
+        $itemBelongsToDepartment = function (string $attribute, mixed $value, \Closure $fail) use ($tenantId, $userDepartmentId, $isSuperAdmin, $picksDepartment): void {
+            if ($isSuperAdmin || $picksDepartment || ! $userDepartmentId) {
                 return;
             }
 
@@ -722,7 +747,7 @@ class SpoilWasteController extends Controller
         // outlet akun-nya sendiri, bukan outlet_id kiriman form.
         $effectiveOutletId = $isSuperAdmin
             ? (int) $validated['outlet_id']
-            : (int) ($this->effectiveSpoilOutletId($request) ?? 0);
+            : (int) ($this->spoilRecordingOutletId($request) ?? 0);
         $outletBrandId = Outlet::query()->where('tenant_id', $tenantId)->whereKey($effectiveOutletId)->value('brand_id');
 
         foreach ($validated['items'] as $index => $item) {
@@ -806,22 +831,23 @@ class SpoilWasteController extends Controller
     {
         $isSuperAdmin = $this->isSuperAdmin($request);
 
-        if (! $isSuperAdmin && ! $this->hasValidSpoilScope($request)) {
-            if ($request->user()?->hasMultipleOutlets()) {
-                return redirect()->route('operations.spoil-wastes.select-outlet');
-            }
-
-            abort(403, 'Akun Anda belum ditetapkan ke outlet & departemen yang sah untuk mencatat spoil. Hubungi Super Admin.');
+        if (! $this->canRecordSpoil($request)) {
+            return $this->spoilRecordingBlockedResponse($request, 'fill');
         }
 
         $tenantId = $this->tenantId($request);
+        $picksDepartment = $this->picksSpoilDepartment($request);
+        // Role atas akses global (tanpa outlet) memilih outlet juga.
+        $picksOutlet = $isSuperAdmin || ($picksDepartment && $this->effectiveSpoilOutletId($request) === null);
 
         return view('operations.spoil-wastes.fill', [
             'isSuperAdmin' => $isSuperAdmin,
-            'outlets' => $isSuperAdmin
+            'picksOutlet' => $picksOutlet,
+            'picksDepartment' => $isSuperAdmin || $picksDepartment,
+            'outlets' => $picksOutlet
                 ? Outlet::query()->where('tenant_id', $tenantId)->where('status', 'ACTIVE')->orderBy('name')->get()
                 : collect(),
-            'departments' => $isSuperAdmin
+            'departments' => ($isSuperAdmin || $picksDepartment)
                 ? Department::query()->where('tenant_id', $tenantId)->where('status', 'ACTIVE')->orderBy('name')->get()
                 : collect(),
         ]);
@@ -839,7 +865,7 @@ class SpoilWasteController extends Controller
         $tenantId = $this->tenantId($request);
         $isSuperAdmin = $this->isSuperAdmin($request);
 
-        if (! $isSuperAdmin && ! $this->hasValidSpoilScope($request)) {
+        if (! $this->canRecordSpoil($request)) {
             abort(403, 'Akun Anda belum ditetapkan ke outlet & departemen yang sah untuk mencatat spoil. Hubungi Super Admin.');
         }
 
@@ -863,7 +889,7 @@ class SpoilWasteController extends Controller
         $tenantId = $this->tenantId($request);
         $isSuperAdmin = $this->isSuperAdmin($request);
 
-        if (! $isSuperAdmin && ! $this->hasValidSpoilScope($request)) {
+        if (! $this->canRecordSpoil($request)) {
             abort(403, 'Akun Anda belum ditetapkan ke outlet & departemen yang sah untuk mencatat spoil. Hubungi Super Admin.');
         }
 
@@ -901,7 +927,19 @@ class SpoilWasteController extends Controller
     private function fillScope(Request $request, int $tenantId, bool $isSuperAdmin): array
     {
         if (! $isSuperAdmin) {
-            return [(int) $this->effectiveSpoilOutletId($request), (int) $request->user()->department_id];
+            if (! $this->picksSpoilDepartment($request)) {
+                return [(int) $this->effectiveSpoilOutletId($request), (int) $request->user()->department_id];
+            }
+
+            // Role atas: departemen dipilih; outlet = outlet aktif akunnya
+            // (akses global tanpa outlet -> dipilih juga, divalidasi tenant).
+            $effectiveOutletId = $this->effectiveSpoilOutletId($request);
+            $validated = $request->validate([
+                'outlet_id' => [$effectiveOutletId === null ? 'required' : 'nullable', 'integer', Rule::exists('outlets', 'id')->where('tenant_id', $tenantId)],
+                'department_id' => ['required', 'integer', Rule::exists('departments', 'id')->where('tenant_id', $tenantId)],
+            ]);
+
+            return [$effectiveOutletId ?? (int) $validated['outlet_id'], (int) $validated['department_id']];
         }
 
         $validated = $request->validate([
