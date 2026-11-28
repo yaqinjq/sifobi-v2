@@ -67,7 +67,7 @@ class OpnameMonthlyImportController extends Controller
      * sudah PROCESSED, sementara IN/OUT/SPOIL tetap bisa dikoreksi).
      *
      * @param  list<string>  $dates
-     * @return array<string, array{in: ?string, out: ?string, spoil: ?string, balance: ?string}>
+     * @return array<string, array{in: ?float, out: ?float, spoil: ?float, balance_whole: ?float, balance_loose: ?float}>
      */
     private function prefillData(int $tenantId, int $outletId, ?int $departmentId, array $dates): array
     {
@@ -90,16 +90,15 @@ class OpnameMonthlyImportController extends Controller
                     continue;
                 }
 
-                $usesInventoryUnit = (int) $item->inventory_unit_id !== (int) $item->base_unit_id;
-                $balance = $opnameItem->is_counted
-                    ? (string) ($usesInventoryUnit ? $opnameItem->physical_qty_whole : $opnameItem->physical_qty_loose)
-                    : null;
-
+                // BAL UTUH & BAL ECER diisi apa adanya dari hasil hitung fisik
+                // (bukan ditebak dari satuan lagi) -- angka di Excel persis
+                // sama dengan yang diinput di layar Opname.
                 $prefill["{$item->id}|{$date}"] = [
-                    'in' => $opnameItem->reported_in_qty !== null ? (string) $opnameItem->reported_in_qty : null,
-                    'out' => $opnameItem->reported_out_qty !== null ? (string) $opnameItem->reported_out_qty : null,
-                    'spoil' => $opnameItem->reported_spoil_qty !== null ? (string) $opnameItem->reported_spoil_qty : null,
-                    'balance' => $balance,
+                    'in' => $opnameItem->reported_in_qty !== null ? (float) $opnameItem->reported_in_qty : null,
+                    'out' => $opnameItem->reported_out_qty !== null ? (float) $opnameItem->reported_out_qty : null,
+                    'spoil' => $opnameItem->reported_spoil_qty !== null ? (float) $opnameItem->reported_spoil_qty : null,
+                    'balance_whole' => $opnameItem->is_counted ? (float) $opnameItem->physical_qty_whole : null,
+                    'balance_loose' => $opnameItem->is_counted ? (float) $opnameItem->physical_qty_loose : null,
                 ];
             }
         }

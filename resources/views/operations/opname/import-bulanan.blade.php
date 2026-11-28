@@ -247,6 +247,15 @@ function opnameMonthlyImport() {
         balFor(date, itemName) {
             const item = this.itemFor(date, itemName);
             if (!item) return '';
+            const num = (v) => String(Number.parseFloat(v));
+            // Format baru: BAL UTUH + BAL ECER terpisah, tampilkan keduanya.
+            if (item.balance_whole !== undefined) {
+                if (item.balance_whole === null && item.balance_loose === null) return '-';
+                const parts = [];
+                if (item.balance_whole !== null) parts.push(`${num(item.balance_whole)} ${item.satuan_utuh || ''}`.trim());
+                if (item.balance_loose !== null) parts.push(`${num(item.balance_loose)} ${item.satuan_ecer || ''}`.trim());
+                return parts.join(' + ');
+            }
             return item.balance !== null && item.balance !== undefined ? `${item.balance} ${item.satuan}` : '-';
         },
         inOutSpoilFor(date, itemName) {

@@ -149,8 +149,16 @@ test('a real downloaded monthly template can be filled in and re-uploaded end to
     }
     expect($targetRow)->not->toBeNull();
 
-    // Tanggal 1 di bulan itu = kolom D (IN) s/d G (BAL) -- isi BAL saja.
-    $sheet->setCellValue("G{$targetRow}", 25);
+    // Layout (2026-11-28): A Item | B SKU | C Satuan Utuh | D Satuan Ecer,
+    // lalu tgl 1 = E IN | F OUT | G SPOIL | H BAL UTUH | I BAL ECER.
+    expect($sheet->getCell('C2')->getValue())->toBe('Satuan Utuh')
+        ->and($sheet->getCell('D2')->getValue())->toBe('Satuan Ecer')
+        ->and($sheet->getCell('H2')->getValue())->toBe('BAL UTUH')
+        ->and($sheet->getCell('I2')->getValue())->toBe('BAL ECER')
+        // Ajinomoto: satuan inventory = satuan dasar -> tidak punya "utuh".
+        ->and($sheet->getCell("C{$targetRow}")->getValue())->toBe('-');
+
+    $sheet->setCellValue("I{$targetRow}", 25);
     (new Xlsx($spreadsheet))->save($downloadPath);
 
     $response = $this->actingAs($this->admin)->post(route('operations.opname.import-bulanan.preview'), [
@@ -165,7 +173,70 @@ test('a real downloaded monthly template can be filled in and re-uploaded end to
     expect($rows->has('2026-11-01'))->toBeTrue();
     $item = collect($rows['2026-11-01']['items'])->firstWhere('sku', $this->item->canonical_sku);
     expect($item)->not->toBeNull()
-        ->and($item['balance'])->toBe('25.000000');
+        ->and($item['balance_whole'])->toBeNull()
+        ->and($item['balance_loose'])->toBe('25.000000');
+
+    @unlink($downloadPath);
+});
+
+test('BAL UTUH dan BAL ECER di template baru masuk persis ke fisik utuh & ecer opname', function (): void {
+    // Keluhan user 2026-11-28: 1 kolom BAL bikin tim salah taruh angka ecer
+    // di utuh (atau sebaliknya). Sekarang 2 kolom, tanpa menebak satuan.
+    $pack = \App\Modules\Inventory\Models\Unit::query()->where('tenant_id', $this->tenant->id)->where('code', 'PACK')->firstOrFail();
+    $this->item->update(['inventory_unit_id' => $pack->id, 'inventory_ratio' => '500.000000']);
+
+    $downloadPath = storage_path('framework/testing/opname-monthly-split-balance.xlsx');
+    File::ensureDirectoryExists(dirname($downloadPath));
+    file_put_contents($downloadPath, $this->actingAs($this->admin)->get(route('operations.opname.import-bulanan.template', [
+        'outlet_id' => $this->outlet->id,
+        'department_id' => $this->bar->id,
+        'month' => '2026-11',
+    ]))->streamedContent());
+
+    $spreadsheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($downloadPath);
+    $sheet = $spreadsheet->getSheetByName('OPNAME_BULANAN');
+    $targetRow = null;
+    for ($row = 3; $row <= $sheet->getHighestRow(); $row++) {
+        if ($sheet->getCell('B'.$row)->getValue() === $this->item->canonical_sku) {
+            $targetRow = $row;
+            break;
+        }
+    }
+
+    // Nama satuan tertulis di baris item supaya tidak salah kolom.
+    expect($sheet->getCell("C{$targetRow}")->getValue())->toBe($pack->abbreviation)
+        ->and($sheet->getCell("D{$targetRow}")->getValue())->toBe($this->item->baseUnit->abbreviation);
+
+    $sheet->setCellValue("H{$targetRow}", 2);   // 2 pack utuh
+    $sheet->setCellValue("I{$targetRow}", 100); // + 100 gr ecer
+    (new Xlsx($spreadsheet))->save($downloadPath);
+
+    $run = MonthlyImportRun::query()->create([
+        'tenant_id' => $this->tenant->id,
+        'type' => MonthlyImportRun::TYPE_OPNAME,
+        'scope' => [
+            'outlet_id' => $this->outlet->id,
+            'department_id' => $this->bar->id,
+            'month' => '2026-11',
+            'selected_dates' => ['2026-11-01'],
+        ],
+        'status' => MonthlyImportRun::STATUS_QUEUED,
+        'upload_path' => 'tmp-imports/test-opname-monthly-split.xlsx',
+        'created_by' => $this->admin->id,
+    ]);
+    Storage::disk('local')->put($run->upload_path, file_get_contents($downloadPath));
+
+    (new ProcessOpnameMonthlyImportJob($run->id))->handle(app(OpnameService::class));
+
+    expect($run->fresh()->failed_units)->toBe(0);
+
+    $opnameItem = \App\Modules\Operations\Models\OpnameItem::query()
+        ->where('item_id', $this->item->id)
+        ->whereHas('session', fn ($q) => $q->whereDate('opname_date', '2026-11-01'))
+        ->firstOrFail();
+
+    expect((string) $opnameItem->physical_qty_whole)->toBe('2.000000')
+        ->and((string) $opnameItem->physical_qty_loose)->toBe('100.000000');
 
     @unlink($downloadPath);
 });

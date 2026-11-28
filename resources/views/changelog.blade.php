@@ -8,12 +8,29 @@
 
 <div class="px-4 py-5 pb-28 lg:px-6 lg:py-6 max-w-3xl mx-auto w-full space-y-6">
 
+    {{-- v2.74 --}}
+    <x-sf.card>
+        <x-slot:header>
+            <div class="flex items-center justify-between flex-wrap gap-2">
+                <h3 class="font-heading font-bold text-gray-900">v2.74 &mdash; 28 November 2026</h3>
+                <span class="badge-info text-xs">Terbaru</span>
+            </div>
+        </x-slot:header>
+        <div class="px-4 pb-4 space-y-3 text-sm">
+            <div>
+                <p class="font-semibold text-gray-800 mb-1.5">Peningkatan</p>
+                <ul class="space-y-1 text-gray-600 pl-4 list-disc">
+                    <li><strong>Import Opname Bulanan: kolom BAL dipecah jadi BAL UTUH dan BAL ECER</strong> -- supaya tim tidak lagi salah memasukkan angka ecer ke kolom utuh (atau sebaliknya). Di template ada kolom baru "Satuan Utuh" dan "Satuan Ecer" yang menuliskan nama satuannya per item, mis. 3 pack + 250 gr ditulis BAL UTUH 3 dan BAL ECER 250. Item yang tidak punya satuan utuh ditandai "-", cukup isi BAL ECER. Kalau salah satu diisi, kolom lainnya dianggap 0; kalau keduanya kosong, tanggal itu dianggap belum dihitung. Silakan download template baru; file template lama masih tetap bisa diupload</li>
+                </ul>
+            </div>
+        </div>
+    </x-sf.card>
+
     {{-- v2.73 --}}
     <x-sf.card>
         <x-slot:header>
             <div class="flex items-center justify-between flex-wrap gap-2">
                 <h3 class="font-heading font-bold text-gray-900">v2.73 &mdash; 28 November 2026</h3>
-                <span class="badge-info text-xs">Terbaru</span>
             </div>
         </x-slot:header>
         <div class="px-4 pb-4 space-y-3 text-sm">

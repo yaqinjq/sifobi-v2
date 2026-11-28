@@ -37,6 +37,21 @@ class OpnameMonthlyImport implements WithMultipleSheets
 {
     private const SUB_LABELS = ['in', 'out', 'spoil', 'balance'];
 
+    private const SPLIT_SUB_LABELS = ['in', 'out', 'spoil', 'balance_whole', 'balance_loose'];
+
+    /**
+     * Ada hasil hitung fisik (BAL) di entri ini? Format lama: `balance`;
+     * format baru: salah satu dari `balance_whole`/`balance_loose`.
+     *
+     * @param  array<string, ?string>  $entry
+     */
+    private static function hasBalance(array $entry): bool
+    {
+        return ($entry['balance'] ?? null) !== null
+            || ($entry['balance_whole'] ?? null) !== null
+            || ($entry['balance_loose'] ?? null) !== null;
+    }
+
     private OpnameMonthlyGridSheetImport $grid;
 
     public function __construct()
@@ -89,9 +104,19 @@ class OpnameMonthlyImport implements WithMultipleSheets
         }
 
         $headerRow1 = $rows->get(0);
+        $headerRow2 = $rows->get(1);
+
+        // Format BARU (2026-11-28): Item|SKU|Satuan Utuh|Satuan Ecer lalu per
+        // tanggal IN|OUT|SPOIL|BAL UTUH|BAL ECER. Format LAMA: Item|SKU|
+        // Satuan Hitung lalu IN|OUT|SPOIL|BAL -- tetap diterima (file yang
+        // sudah telanjur diisi tim).
+        $isSplitBalance = strtoupper(trim((string) ($headerRow2[7] ?? ''))) === 'BAL UTUH';
+        $firstDateColumn = $isSplitBalance ? 4 : 3;
+        $subLabels = $isSplitBalance ? self::SPLIT_SUB_LABELS : self::SUB_LABELS;
+        $groupWidth = count($subLabels);
         $dateGroups = []; // startColumnIndex => date
 
-        for ($index = 3; $index < count($headerRow1); $index += 4) {
+        for ($index = $firstDateColumn; $index < count($headerRow1); $index += $groupWidth) {
             $date = $this->normalizeDateHeader($headerRow1[$index] ?? null);
 
             if ($date !== null) {
@@ -115,14 +140,14 @@ class OpnameMonthlyImport implements WithMultipleSheets
 
             foreach ($dateGroups as $startIndex => $date) {
                 $entry = [];
-                foreach (self::SUB_LABELS as $offset => $subLabel) {
+                foreach ($subLabels as $offset => $subLabel) {
                     $raw = $row[$startIndex + $offset] ?? null;
                     $entry[$subLabel] = ($raw === null || trim((string) $raw) === '')
                         ? null
                         : Decimal::toFixed(trim((string) $raw), 6);
                 }
 
-                if ($entry['in'] === null && $entry['out'] === null && $entry['spoil'] === null && $entry['balance'] === null) {
+                if ($entry['in'] === null && $entry['out'] === null && $entry['spoil'] === null && ! self::hasBalance($entry)) {
                     continue;
                 }
 
@@ -156,11 +181,14 @@ class OpnameMonthlyImport implements WithMultipleSheets
             $item = Item::query()
                 ->where('tenant_id', $tenantId)
                 ->where('canonical_sku', $itemRow['sku'])
+                ->with(['inventoryUnit', 'baseUnit'])
                 ->first();
 
             if (! $item) {
                 continue;
             }
+
+            $hasWholeUnit = $item->inventoryUnit && (int) $item->inventory_unit_id !== (int) $item->base_unit_id;
 
             foreach ($itemRow['qty_by_date'] as $date => $entry) {
                 $byDate[$date][] = array_merge($entry, [
@@ -168,6 +196,8 @@ class OpnameMonthlyImport implements WithMultipleSheets
                     'item_name' => $item->name,
                     'sku' => $item->canonical_sku,
                     'satuan' => $itemRow['satuan'],
+                    'satuan_utuh' => $hasWholeUnit ? $item->inventoryUnit->abbreviation : null,
+                    'satuan_ecer' => $item->baseUnit?->abbreviation,
                 ]);
             }
         }
@@ -197,7 +227,7 @@ class OpnameMonthlyImport implements WithMultipleSheets
                 // belum punya sesi sama sekali DAN tidak ada BAL yang bisa
                 // membuat sesi baru (lihat processDate()) yang tidak berguna
                 // dipilih.
-                'reported_fields_updatable' => $session !== null || collect($itemsForDate)->contains(fn ($r) => $r['balance'] !== null),
+                'reported_fields_updatable' => $session !== null || collect($itemsForDate)->contains(fn ($r) => self::hasBalance($r)),
                 'items' => $itemsForDate,
             ];
         }
@@ -235,7 +265,7 @@ class OpnameMonthlyImport implements WithMultipleSheets
             ->whereDate('opname_date', $date)
             ->first();
 
-        $hasAnyBalance = collect($itemsForDate)->contains(fn ($row) => $row['balance'] !== null);
+        $hasAnyBalance = collect($itemsForDate)->contains(fn ($row) => self::hasBalance($row));
 
         if (! $session) {
             if (! $hasAnyBalance) {
@@ -281,25 +311,31 @@ class OpnameMonthlyImport implements WithMultipleSheets
                     $opnameItem->update($reportedUpdates);
                 }
 
-                if ($balanceLocked || $row['balance'] === null) {
+                if ($balanceLocked || ! self::hasBalance($row)) {
                     continue;
                 }
 
-                $item = $opnameItem->item;
+                if (array_key_exists('balance_whole', $row)) {
+                    // Format baru: BAL UTUH/ECER langsung jadi fisik utuh/
+                    // ecer, tanpa menebak dari satuan. Yang kosong = 0.
+                    $whole = $row['balance_whole'] ?? '0';
+                    $loose = $row['balance_loose'] ?? '0';
+                } else {
+                    $item = $opnameItem->item;
 
-                // base_unit_id WAJIB dicek duluan: banyak item punya
-                // inventory_unit_id === base_unit_id (satuan inventory sama
-                // dengan satuan dasar) -- kalau cuma cocokkan ke abbreviation
-                // inventory_unit, item begini akan salah dikalikan
-                // inventory_ratio padahal seharusnya 1:1 (pola yang sama
-                // seperti perbaikan SpoilWasteService::calculateBaseQty()).
-                $isInventoryUnit = $row['satuan'] !== ''
-                    && $item?->inventoryUnit
-                    && (int) $item->inventory_unit_id !== (int) $item->base_unit_id
-                    && strcasecmp((string) $item->inventoryUnit->abbreviation, (string) $row['satuan']) === 0;
+                    // Format lama (1 kolom BAL): satuan ditebak dari "Satuan
+                    // Hitung". base_unit_id WAJIB dicek duluan: banyak item
+                    // punya inventory_unit_id === base_unit_id -- kalau cuma
+                    // cocokkan ke abbreviation inventory_unit, item begini
+                    // akan salah dikalikan inventory_ratio padahal 1:1.
+                    $isInventoryUnit = $row['satuan'] !== ''
+                        && $item?->inventoryUnit
+                        && (int) $item->inventory_unit_id !== (int) $item->base_unit_id
+                        && strcasecmp((string) $item->inventoryUnit->abbreviation, (string) $row['satuan']) === 0;
 
-                $whole = $isInventoryUnit ? $row['balance'] : '0';
-                $loose = $isInventoryUnit ? '0' : $row['balance'];
+                    $whole = $isInventoryUnit ? $row['balance'] : '0';
+                    $loose = $isInventoryUnit ? '0' : $row['balance'];
+                }
 
                 $service->updateItem($opnameItem, $whole, $loose);
             } catch (Throwable $throwable) {

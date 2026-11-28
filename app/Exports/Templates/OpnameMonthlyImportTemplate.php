@@ -37,7 +37,7 @@ class OpnameMonthlyImportTemplate implements WithMultipleSheets
     /**
      * @param  Collection<int, \App\Modules\Inventory\Models\Item>  $items
      * @param  list<string>  $dates  Y-m-d
-     * @param  array<string, array{in: ?string, out: ?string, spoil: ?string, balance: ?string}>  $prefill  key "{item_id}|{date}"
+     * @param  array<string, array{in: ?float, out: ?float, spoil: ?float, balance_whole: ?float, balance_loose: ?float}>  $prefill  key "{item_id}|{date}"
      */
     public function __construct(
         private readonly Collection $items,
@@ -58,7 +58,15 @@ class OpnameMonthlyImportTemplate implements WithMultipleSheets
 
 class OpnameMonthlyTemplateSheet implements FromArray, ShouldAutoSize, WithEvents, WithStyles, WithTitle
 {
-    private const SUB_LABELS = ['IN', 'OUT', 'SPOIL', 'BAL'];
+    /**
+     * BAL dipecah UTUH | ECER (2026-11-28): dulu 1 kolom BAL ditafsirkan
+     * pakai "Satuan Hitung" baris itu, dan tim operasional sering salah
+     * mengisi angka ecer di kolom utuh (atau sebaliknya). Sekarang tiap
+     * satuan punya kolomnya sendiri + nama satuannya tertulis di baris item.
+     */
+    private const SUB_LABELS = ['IN', 'OUT', 'SPOIL', 'BAL UTUH', 'BAL ECER'];
+
+    private const FIXED_LABELS = ['Item', 'SKU', 'Satuan Utuh', 'Satuan Ecer'];
 
     /** @var list<int> baris (1-indexed) tempat kategori ditulis -- diisi array(), dibaca registerEvents() */
     private array $categoryRows = [];
@@ -66,7 +74,7 @@ class OpnameMonthlyTemplateSheet implements FromArray, ShouldAutoSize, WithEvent
     /**
      * @param  Collection<int, \App\Modules\Inventory\Models\Item>  $items
      * @param  list<string>  $dates
-     * @param  array<string, array{in: ?string, out: ?string, spoil: ?string, balance: ?string}>  $prefill
+     * @param  array<string, array{in: ?float, out: ?float, spoil: ?float, balance_whole: ?float, balance_loose: ?float}>  $prefill
      */
     public function __construct(
         private readonly Collection $items,
@@ -88,7 +96,7 @@ class OpnameMonthlyTemplateSheet implements FromArray, ShouldAutoSize, WithEvent
         $headerRow1 = [];
         $headerRow2 = [];
 
-        foreach (['Item', 'SKU', 'Satuan Hitung'] as $label) {
+        foreach (self::FIXED_LABELS as $label) {
             $headerRow1[] = $label;
             $headerRow2[] = $label;
         }
@@ -101,16 +109,22 @@ class OpnameMonthlyTemplateSheet implements FromArray, ShouldAutoSize, WithEvent
         }
 
         $rows = [$headerRow1, $headerRow2];
+        $width = count(self::FIXED_LABELS) + count($this->dates) * count(self::SUB_LABELS);
 
         foreach ($grouped as $category => $itemsInCategory) {
             $this->categoryRows[] = count($rows) + 1;
-            $rows[] = array_merge([$category], array_fill(0, 2 + count($this->dates) * 4, ''));
+            $rows[] = array_merge([$category], array_fill(0, $width - 1, ''));
 
             foreach ($itemsInCategory as $item) {
+                // Item yang satuan inventory-nya = satuan dasar tidak punya
+                // "utuh" tersendiri -> "-" supaya jelas isi BAL ECER saja.
+                $hasWholeUnit = $item->inventoryUnit && (int) $item->inventory_unit_id !== (int) $item->base_unit_id;
+
                 $row = [
                     $item->name,
                     $item->canonical_sku,
-                    $item->inventoryUnit?->abbreviation ?: $item->baseUnit?->abbreviation ?: '-',
+                    $hasWholeUnit ? $item->inventoryUnit->abbreviation : '-',
+                    $item->baseUnit?->abbreviation ?: '-',
                 ];
 
                 foreach ($this->dates as $date) {
@@ -118,7 +132,8 @@ class OpnameMonthlyTemplateSheet implements FromArray, ShouldAutoSize, WithEvent
                     $row[] = $data['in'] ?? '';
                     $row[] = $data['out'] ?? '';
                     $row[] = $data['spoil'] ?? '';
-                    $row[] = $data['balance'] ?? '';
+                    $row[] = $data['balance_whole'] ?? '';
+                    $row[] = $data['balance_loose'] ?? '';
                 }
 
                 $rows[] = $row;
@@ -133,9 +148,11 @@ class OpnameMonthlyTemplateSheet implements FromArray, ShouldAutoSize, WithEvent
         return [
             AfterSheet::class => function (AfterSheet $event): void {
                 $sheet = $event->sheet->getDelegate();
-                $lastCol = Coordinate::stringFromColumnIndex(3 + count($this->dates) * 4);
+                $fixed = count(self::FIXED_LABELS);
+                $perDate = count(self::SUB_LABELS);
+                $lastCol = Coordinate::stringFromColumnIndex($fixed + count($this->dates) * $perDate);
 
-                $sheet->freezePane('A3');
+                $sheet->freezePane(Coordinate::stringFromColumnIndex($fixed + 1).'3');
 
                 // CATATAN: kolom Item/SKU/Satuan Hitung SENGAJA TIDAK
                 // di-mergeCells() vertikal -- PhpSpreadsheet::mergeCells()
@@ -146,13 +163,13 @@ class OpnameMonthlyTemplateSheet implements FromArray, ShouldAutoSize, WithEvent
                 // (ditulis di array()) supaya tetap konsisten visual dengan
                 // header tanggal di sebelahnya yang memang 2 baris.
 
-                // Merge horizontal 4 sub-kolom per tanggal di baris 1.
-                $col = 4;
+                // Merge horizontal sub-kolom per tanggal di baris 1.
+                $col = $fixed + 1;
                 foreach ($this->dates as $date) {
                     $fromCol = Coordinate::stringFromColumnIndex($col);
-                    $toCol = Coordinate::stringFromColumnIndex($col + 3);
+                    $toCol = Coordinate::stringFromColumnIndex($col + $perDate - 1);
                     $sheet->mergeCells("{$fromCol}1:{$toCol}1");
-                    $col += 4;
+                    $col += $perDate;
                 }
 
                 $sheet->getStyle("A1:{$lastCol}2")->applyFromArray([
@@ -190,14 +207,17 @@ class OpnameMonthlyInstructionSheet implements FromArray, ShouldAutoSize, WithSt
             ['(baris abu-abu)', 'Nama kategori sebagai baris pemisah -- cuma informasi, tidak perlu diubah', 'Tidak'],
             ['Item', 'Nama item, cuma informasi -- tidak perlu diubah', 'Tidak'],
             ['SKU', 'SKU item, cuma informasi -- tidak perlu diubah', 'Tidak'],
-            ['Satuan Hitung', 'Satuan yang dipakai untuk SEMUA sel tanggal di baris itu -- cuma informasi, tidak perlu diubah', 'Tidak'],
+            ['Satuan Utuh', 'Satuan kemasan/utuh item (mis. pack, dus, botol) -- dipakai kolom BAL UTUH. "-" = item ini tidak punya satuan utuh, isi BAL ECER saja', 'Tidak'],
+            ['Satuan Ecer', 'Satuan dasar/ecer item (mis. gr, ml, pcs) -- dipakai kolom BAL ECER', 'Tidak'],
             ['<tanggal> - IN', 'Jumlah barang masuk yang dilaporkan outlet pada tanggal itu -- CUMA ARSIP, tidak mempengaruhi stok sistem', 'Tidak'],
             ['<tanggal> - OUT', 'Jumlah barang keluar yang dilaporkan outlet -- CUMA ARSIP, tidak mempengaruhi stok sistem', 'Tidak'],
             ['<tanggal> - SPOIL', 'Jumlah rusak/kadaluarsa yang dilaporkan outlet -- CUMA ARSIP, tidak mempengaruhi stok sistem', 'Tidak'],
-            ['<tanggal> - BAL', 'Hasil hitung fisik (saldo akhir) untuk tanggal itu, dalam satuan "Satuan Hitung" -- SATU-SATUNYA kolom yang menentukan stok sistem. Kosongkan kalau tidak dihitung tanggal itu (BUKAN isi 0)', 'Isi sesuai kebutuhan'],
+            ['<tanggal> - BAL UTUH', 'Hasil hitung fisik dalam satuan UTUH (kolom "Satuan Utuh"), mis. 3 pack', 'Isi sesuai kebutuhan'],
+            ['<tanggal> - BAL ECER', 'Hasil hitung fisik dalam satuan ECER (kolom "Satuan Ecer"), mis. 250 gr sisa pack yang sudah dibuka. Total stok = UTUH x isi per utuh + ECER', 'Isi sesuai kebutuhan'],
             [],
             ['CATATAN PENTING:'],
-            ['1. Sel BAL kosong = tidak dihitung tanggal itu, BUKAN dianggap nol. Sel IN/OUT/SPOIL kosong = tidak dilaporkan, masing-masing independen.'],
+            ['1. BAL UTUH dan BAL ECER dua-duanya kosong = tidak dihitung tanggal itu, BUKAN dianggap nol. Kalau salah satu diisi, yang kosong dianggap 0. Sel IN/OUT/SPOIL kosong = tidak dilaporkan, masing-masing independen.'],
+            ['   Contoh: 3 pack utuh + 250 gr sisa -> BAL UTUH = 3, BAL ECER = 250. Hanya 250 gr (tanpa pack utuh) -> BAL UTUH kosong/0, BAL ECER = 250.'],
             ['2. Setelah diupload, akan ada halaman preview per minggu untuk dicek dulu sebelum benar-benar disimpan.'],
             ['3. Begitu 1 tanggal dicentang & diproses, sesi opname tanggal itu LANGSUNG disetujui (approved) dan saldo stok langsung disesuaikan berdasarkan BAL -- tidak ada langkah approve manual terpisah sesudahnya.'],
             ['4. Proses penyimpanan berjalan di belakang layar (butuh waktu, tidak langsung selesai saat diklik) -- halaman preview akan menunjukkan progressnya.'],
