@@ -52,9 +52,19 @@ class OpnameMonthlyImportController extends Controller
         $items = $opnameService->itemsForOpname($tenantId, $outletId, OpnameSession::TYPE_DAILY, $departmentId);
         $dates = $this->datesInMonth($validated['month']);
 
+        $outletName = (string) Outlet::query()->whereKey($outletId)->value('name');
+        $departmentName = (string) Department::query()->whereKey($departmentId)->value('name');
+        $clean = fn (string $s) => trim(preg_replace('/[^A-Za-z0-9]+/', '-', $s), '-');
+
         return Excel::download(
-            new OpnameMonthlyImportTemplate($items, $dates, $departmentId, $this->prefillData($tenantId, $outletId, $departmentId, $dates)),
-            "Template-Opname-Bulanan-{$validated['month']}.xlsx"
+            new OpnameMonthlyImportTemplate($items, $dates, $departmentId, $this->prefillData($tenantId, $outletId, $departmentId, $dates), [
+                'outlet_id' => $outletId,
+                'outlet' => $outletName,
+                'department_id' => $departmentId,
+                'department' => $departmentName,
+                'month' => $validated['month'],
+            ]),
+            'Opname-Bulanan-'.$clean($outletName).'-'.$clean($departmentName)."-{$validated['month']}.xlsx"
         );
     }
 
@@ -122,7 +132,7 @@ class OpnameMonthlyImportController extends Controller
         $import = new OpnameMonthlyImport();
         Excel::import($import, Storage::disk('local')->path($path));
 
-        if ($formatError = $import->validateFormat()) {
+        if ($formatError = $import->validateFormat() ?? $import->contextMismatch($outletId, $departmentId, $validated['month'])) {
             Storage::disk('local')->delete($path);
 
             return response()->json(['message' => $formatError], 422);

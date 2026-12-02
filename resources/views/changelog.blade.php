@@ -7,13 +7,42 @@
     back="{{ route('dashboard') }}" />
 
 <div class="px-4 py-5 pb-28 lg:px-6 lg:py-6 max-w-3xl mx-auto w-full space-y-6">
+    {{-- v2.75 --}}
+    <x-sf.card>
+        <x-slot:header>
+            <div class="flex items-center justify-between flex-wrap gap-2">
+                <h3 class="font-heading font-bold text-gray-900">v2.75 &mdash; 2 Desember 2026</h3>
+                <span class="badge-info text-xs">Terbaru</span>
+            </div>
+        </x-slot:header>
+        <div class="px-4 pb-4 space-y-3 text-sm">
+            <div>
+                <p class="font-semibold text-gray-800 mb-1.5">Fitur Baru</p>
+                <ul class="space-y-1 text-gray-600 pl-4 list-disc">
+                    <li><strong>Isi Massal Spoil versi bulanan</strong> -- template Excel 1 outlet + 1 departemen + 1 bulan, kolom tanggal 1 sampai akhir bulan (QTY, ALASAN, KET per tanggal). Isinya bahan baku departemen itu per kategori, lalu <strong>menu</strong> brand outlet di bagian bawah. Outlet, departemen &amp; bulan tertulis di dalam file, jadi saat diupload langsung masuk ke tempatnya sendiri</li>
+                    <li><strong>Tidak dobel</strong> -- upload ulang file yang sama hanya memperbarui angka yang berubah dan menambah yang baru; angka yang sama dilewati. Mengosongkan sel tidak menghapus data. Template yang didownload sudah berisi spoil yang tercatat bulan itu</li>
+                    <li><strong>Upload banyak file sekaligus</strong> -- pilih beberapa file (outlet/departemen berbeda), klik Cek File untuk melihat jumlah Baru/Diubah/Sama per file, lalu Simpan</li>
+                    <li><strong>Download per brand (ZIP)</strong> -- role atas bisa download semua outlet dalam 1 brand sekaligus, 1 file per outlet &amp; departemen</li>
+                    <li>Hasil upload staff berstatus Menunggu Approve (approver menerima 1 notifikasi ringkasan); hasil upload role atas langsung Disetujui</li>
+                </ul>
+            </div>
+            <div>
+                <p class="font-semibold text-gray-800 mb-1.5">Peningkatan</p>
+                <ul class="space-y-1 text-gray-600 pl-4 list-disc">
+                    <li><strong>Import Opname Bulanan</strong> -- nama outlet, departemen &amp; bulan sekarang tertulis di template dan nama file. Kalau saat upload memilih outlet/departemen/bulan yang berbeda dari file, file ditolak supaya data tidak masuk ke outlet yang salah</li>
+                    <li>Tombol <strong>Import</strong> dan <strong>Import Bulanan</strong> di halaman Spoil &amp; Waste disembunyikan -- digantikan Isi Massal (Excel)</li>
+                    <li>Halaman Isi Massal Spoil tidak lagi melompat ke "Pilih Outlet Aktif" -- outlet &amp; departemen dipilih langsung di halaman</li>
+                </ul>
+            </div>
+        </div>
+    </x-sf.card>
+
 
     {{-- v2.74 --}}
     <x-sf.card>
         <x-slot:header>
             <div class="flex items-center justify-between flex-wrap gap-2">
                 <h3 class="font-heading font-bold text-gray-900">v2.74 &mdash; 28 November 2026</h3>
-                <span class="badge-info text-xs">Terbaru</span>
             </div>
         </x-slot:header>
         <div class="px-4 pb-4 space-y-3 text-sm">

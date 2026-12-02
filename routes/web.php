@@ -20,6 +20,7 @@ use App\Http\Controllers\Operations\OpenStockController;
 use App\Http\Controllers\Operations\OpnameController;
 use App\Http\Controllers\Operations\OpnameMonthlyImportController;
 use App\Http\Controllers\Operations\SpoilWasteController;
+use App\Http\Controllers\Operations\SpoilWasteFillController;
 use App\Http\Controllers\Operations\SpoilWasteMonthlyImportController;
 use App\Http\Controllers\Receiving\GoodsReceiptController;
 use App\Http\Controllers\Receiving\GoodsReceiptOcrController;
@@ -549,18 +550,16 @@ Route::middleware(['auth', \App\Http\Middleware\SetPermissionsTeam::class])->gro
             ->middleware('permission:approve_spoil')
             ->name('spoil-wastes.destroy');
 
-        // Isi Massal lewat Excel -- padanan Opname, status tetap PENDING
-        // (bukan auto-approve), jadi cukup permission record_spoil yang
-        // sama seperti catat manual, bukan approve_spoil.
-        Route::get('/spoil-wastes-fill', [SpoilWasteController::class, 'fill'])
-            ->middleware('permission:record_spoil')
-            ->name('spoil-wastes.fill');
-        Route::get('/spoil-wastes-fill/template', [SpoilWasteController::class, 'exportFillTemplate'])
-            ->middleware('permission:record_spoil')
-            ->name('spoil-wastes.fill-template');
-        Route::post('/spoil-wastes-fill/import', [SpoilWasteController::class, 'importFill'])
-            ->middleware('permission:record_spoil')
-            ->name('spoil-wastes.fill-import');
+        // Isi Massal bulanan lewat Excel (SpoilWasteFillController) --
+        // semua yang punya record_spoil; staff -> Menunggu Approve, role
+        // atas yang bisa approve -> langsung Disetujui.
+        Route::middleware('permission:record_spoil')->group(function (): void {
+            Route::get('/spoil-wastes-fill', [SpoilWasteFillController::class, 'page'])->name('spoil-wastes.fill');
+            Route::get('/spoil-wastes-fill/template', [SpoilWasteFillController::class, 'template'])->name('spoil-wastes.fill-template');
+            Route::get('/spoil-wastes-fill/template-brand', [SpoilWasteFillController::class, 'brandZip'])->name('spoil-wastes.fill-template-brand');
+            Route::post('/spoil-wastes-fill/preview', [SpoilWasteFillController::class, 'preview'])->name('spoil-wastes.fill-preview');
+            Route::post('/spoil-wastes-fill/apply', [SpoilWasteFillController::class, 'apply'])->name('spoil-wastes.fill-apply');
+        });
 
         // Import histori dari Excel otomatis approve tiap baris (lihat
         // SpoilWasteImport) — digerbang approve_spoil, bukan cuma

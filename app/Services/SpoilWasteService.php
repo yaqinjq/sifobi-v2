@@ -29,7 +29,10 @@ class SpoilWasteService
     /**
      * @param  array<string, mixed>  $data
      */
-    public function record(array $data, int $userId): SpoilWaste
+    /**
+     * @param  bool  $notify  false = tanpa notifikasi per catatan (Isi Massal).
+     */
+    public function record(array $data, int $userId, bool $notify = true): SpoilWaste
     {
         $spoil = DB::transaction(function () use ($data, $userId): SpoilWaste {
             $tenantId = (int) $data['tenant_id'];
@@ -115,6 +118,10 @@ class SpoilWasteService
             return $spoil->refresh()->load(['outlet', 'department', 'item', 'menu', 'unit', 'mutation', 'duplicateReference']);
         });
 
+        if (! $notify) {
+            return $spoil;
+        }
+
         $approvers = $this->spoilApprovers($spoil);
         Notification::send($approvers, new WorkflowNotification(
             "Spoil {$spoil->subjectName()} perlu persetujuan",
@@ -126,7 +133,7 @@ class SpoilWasteService
         return $spoil;
     }
 
-    public function approve(SpoilWaste $spoil, int $userId, string $notes = ''): SpoilWaste
+    public function approve(SpoilWaste $spoil, int $userId, string $notes = '', bool $notify = true): SpoilWaste
     {
         $spoil = DB::transaction(function () use ($spoil, $userId, $notes): SpoilWaste {
             $spoil = SpoilWaste::query()->with(['item', 'menu'])->lockForUpdate()->findOrFail($spoil->id);
@@ -160,6 +167,10 @@ class SpoilWasteService
 
             return $spoil->refresh();
         });
+
+        if (! $notify) {
+            return $spoil;
+        }
 
         $spoil->createdBy?->notify(new WorkflowNotification(
             "Spoil {$spoil->subjectName()} disetujui",
@@ -307,6 +318,22 @@ class SpoilWasteService
      *
      * @return Collection<int, User>
      */
+    /**
+     * 1 notifikasi ringkasan ke approver setelah Isi Massal oleh staff --
+     * pengganti ratusan notifikasi per catatan (record(notify: false)).
+     */
+    public function notifyBulkPending(SpoilWaste $sample, int $count): void
+    {
+        $sample->loadMissing(['outlet', 'department']);
+
+        Notification::send($this->spoilApprovers($sample), new WorkflowNotification(
+            "{$count} catatan spoil perlu persetujuan",
+            "Isi Massal spoil {$sample->outlet?->name} / {$sample->department?->name}: {$count} catatan menunggu persetujuan Anda.",
+            route('operations.spoil-wastes.index', ['status' => SpoilWaste::STATUS_PENDING]),
+            'operations',
+        ));
+    }
+
     private function spoilApprovers(SpoilWaste $spoil): Collection
     {
         return User::query()

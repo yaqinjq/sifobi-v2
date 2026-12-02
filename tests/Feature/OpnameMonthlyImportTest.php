@@ -465,3 +465,43 @@ test('job no longer fails on an already-processed date -- it just leaves BAL unt
     $lockedItem = $existing->fresh(['items'])->items->firstWhere('item_id', $this->item->id);
     expect((string) $lockedItem->physical_qty_whole)->toBe('1.000000');
 });
+
+test('template baru menulis outlet/departemen/bulan dan menolak upload ke outlet atau bulan yang beda', function (): void {
+    $downloadPath = storage_path('framework/testing/opname-monthly-context.xlsx');
+    File::ensureDirectoryExists(dirname($downloadPath));
+    file_put_contents($downloadPath, $this->actingAs($this->admin)->get(route('operations.opname.import-bulanan.template', [
+        'outlet_id' => $this->outlet->id,
+        'department_id' => $this->bar->id,
+        'month' => '2026-11',
+    ]))->streamedContent());
+
+    $spreadsheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($downloadPath);
+    expect((string) $spreadsheet->getSheetByName('OPNAME_BULANAN')->getCell('A1')->getValue())
+        ->toContain($this->outlet->name)->toContain('November 2026')
+        ->and($spreadsheet->getSheetByName('META')->getSheetState())->toBe(\PhpOffice\PhpSpreadsheet\Worksheet\Worksheet::SHEETSTATE_VERYHIDDEN);
+
+    $otherOutlet = Outlet::query()->where('code', 'MKO_OUTLET_2')->firstOrFail();
+
+    $this->actingAs($this->admin)->post(route('operations.opname.import-bulanan.preview'), [
+        'outlet_id' => $otherOutlet->id,
+        'department_id' => $this->bar->id,
+        'month' => '2026-11',
+        'file' => uploadOpnameMonthlyFile($downloadPath),
+    ], ['Accept' => 'application/json'])->assertStatus(422)->assertJsonFragment(['message' => "File ini untuk {$this->outlet->name} / {$this->bar->name} / bulan 2026-11 -- berbeda dengan outlet/departemen/bulan yang Anda pilih. Pilih yang sesuai, atau download template yang benar."]);
+
+    $this->actingAs($this->admin)->post(route('operations.opname.import-bulanan.preview'), [
+        'outlet_id' => $this->outlet->id,
+        'department_id' => $this->bar->id,
+        'month' => '2026-12',
+        'file' => uploadOpnameMonthlyFile($downloadPath),
+    ], ['Accept' => 'application/json'])->assertStatus(422);
+
+    $this->actingAs($this->admin)->post(route('operations.opname.import-bulanan.preview'), [
+        'outlet_id' => $this->outlet->id,
+        'department_id' => $this->bar->id,
+        'month' => '2026-11',
+        'file' => uploadOpnameMonthlyFile($downloadPath),
+    ], ['Accept' => 'application/json'])->assertOk();
+
+    @unlink($downloadPath);
+});

@@ -8,6 +8,7 @@
 <div class="px-4 py-5 lg:px-6 lg:py-6 max-w-6xl mx-auto w-full space-y-4" x-data="opnameMonthlyImport()">
     <div class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
         Begitu 1 tanggal dicentang & diproses, sesi opname tanggal itu <strong>langsung disetujui</strong> dan saldo stok langsung disesuaikan -- tidak ada approve manual terpisah sesudahnya. Proses penyimpanan berjalan di belakang layar, pantau progressnya di bawah.
+        <br>Nama outlet, departemen &amp; bulan tertulis di dalam template (sel A1 dan nama file). Saat upload, pilih outlet/departemen/bulan yang <strong>sama</strong> -- kalau beda, file ditolak supaya data tidak masuk ke outlet yang salah.
     </div>
 
     <template x-if="step === 'upload'">

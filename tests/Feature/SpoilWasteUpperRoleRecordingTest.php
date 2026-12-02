@@ -101,22 +101,19 @@ test('pencarian item role atas mengikuti departemen yang dipilih di form', funct
         ->and($barResults->pluck('id')->all())->not->toContain($this->item->id);
 });
 
-test('Isi Massal role atas: pilih outlet lalu kembali ke Isi Massal, bisa pilih departemen', function (): void {
-    $this->actingAs($this->manager)
-        ->get(route('operations.spoil-wastes.fill'))
-        ->assertRedirect(route('operations.spoil-wastes.select-outlet', ['next' => 'fill']));
-
-    $this->actingAs($this->manager)
-        ->post(route('operations.spoil-wastes.set-outlet'), ['outlet_id' => $this->outlet1->id, 'next' => 'fill'])
-        ->assertRedirect(route('operations.spoil-wastes.fill'));
-
+test('Isi Massal role atas multi-outlet: langsung terbuka (tanpa ke Pilih Outlet), pilih outlet & departemen di halaman', function (): void {
     $this->actingAs($this->manager)
         ->get(route('operations.spoil-wastes.fill'))
         ->assertOk()
+        ->assertSee('Pilih outlet')
         ->assertSee('Pilih departemen');
 
     $this->actingAs($this->manager)
-        ->get(route('operations.spoil-wastes.fill-template', ['department_id' => $this->kitchen->id]))
+        ->get(route('operations.spoil-wastes.fill-template', [
+            'outlet_id' => $this->outlet1->id,
+            'department_id' => $this->kitchen->id,
+            'month' => '2026-12',
+        ]))
         ->assertOk();
 });
 

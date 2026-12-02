@@ -8,6 +8,7 @@ use App\Services\OpnameService;
 use App\Support\Decimal;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Maatwebsite\Excel\Concerns\SkipsUnknownSheets;
 use Maatwebsite\Excel\Concerns\ToCollection;
 use Maatwebsite\Excel\Concerns\WithMultipleSheets;
 use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
@@ -33,7 +34,7 @@ use Throwable;
  * Sheet PETUNJUK sengaja TIDAK dimasukkan ke sheets() -- WithMultipleSheets
  * cuma memproses sheet yang namanya ada di map ini, sheet lain diabaikan.
  */
-class OpnameMonthlyImport implements WithMultipleSheets
+class OpnameMonthlyImport implements SkipsUnknownSheets, WithMultipleSheets
 {
     private const SUB_LABELS = ['in', 'out', 'spoil', 'balance'];
 
@@ -54,9 +55,13 @@ class OpnameMonthlyImport implements WithMultipleSheets
 
     private OpnameMonthlyGridSheetImport $grid;
 
+    /** Sheet META tersembunyi (template 2026-12+); file lama tidak punya. */
+    private OpnameMonthlyGridSheetImport $meta;
+
     public function __construct()
     {
         $this->grid = new OpnameMonthlyGridSheetImport();
+        $this->meta = new OpnameMonthlyGridSheetImport();
     }
 
     /**
@@ -64,7 +69,39 @@ class OpnameMonthlyImport implements WithMultipleSheets
      */
     public function sheets(): array
     {
-        return ['OPNAME_BULANAN' => $this->grid];
+        return ['OPNAME_BULANAN' => $this->grid, 'META' => $this->meta];
+    }
+
+    /**
+     * File lama tanpa sheet META tetap diterima (SkipsUnknownSheets).
+     */
+    public function onUnknownSheet($sheetName): void
+    {
+    }
+
+    /**
+     * Template baru menyimpan outlet/departemen/bulan di sheet META --
+     * tolak kalau beda dengan pilihan di form (salah pilih outlet). File
+     * lama (tanpa META) tidak dicek.
+     */
+    public function contextMismatch(int $outletId, int $departmentId, string $month): ?string
+    {
+        $meta = [];
+        foreach ($this->meta->rows ?? collect() as $row) {
+            $meta[trim((string) ($row[0] ?? ''))] = trim((string) ($row[1] ?? ''));
+        }
+
+        if (($meta['format'] ?? null) !== 'SIFOBI_OPNAME_MONTHLY') {
+            return null;
+        }
+
+        if ((int) ($meta['outlet_id'] ?? 0) !== $outletId
+            || (int) ($meta['department_id'] ?? 0) !== $departmentId
+            || ($meta['month'] ?? '') !== $month) {
+            return "File ini untuk {$meta['outlet']} / {$meta['departemen']} / bulan {$meta['month']} -- berbeda dengan outlet/departemen/bulan yang Anda pilih. Pilih yang sesuai, atau download template yang benar.";
+        }
+
+        return null;
     }
 
     /**

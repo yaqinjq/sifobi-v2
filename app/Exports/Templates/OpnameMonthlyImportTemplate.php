@@ -19,8 +19,8 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  * Template Excel Opname Bulanan: baris = item, kolom = 4 sub-kolom
  * (IN|OUT|SPOIL|BAL) per tanggal di bulan terpilih -- persis form kertas
  * harian yang dipakai outlet (lihat OpnameMonthlyImport untuk makna tiap
- * sub-kolom). Konteks outlet/departemen/bulan TIDAK ditulis di dalam file
- * -- diisi ulang eksplisit lewat form upload.
+ * sub-kolom). Konteks outlet/departemen/bulan ditulis di sel A1, sheet
+ * PETUNJUK & sheet META tersembunyi (dicocokkan saat upload, 2026-12).
  *
  * HANYA BALANCE yang menyentuh ledger stok (lewat OpnameService::updateItem()
  * di processDate()) -- IN/OUT/SPOIL murni arsip laporan outlet
@@ -39,20 +39,51 @@ class OpnameMonthlyImportTemplate implements WithMultipleSheets
      * @param  list<string>  $dates  Y-m-d
      * @param  array<string, array{in: ?float, out: ?float, spoil: ?float, balance_whole: ?float, balance_loose: ?float}>  $prefill  key "{item_id}|{date}"
      */
+    /**
+     * @param  array{outlet_id: int, outlet: string, department_id: int, department: string, month: string}|null  $context
+     *     (2026-12) outlet/departemen/bulan ditulis di file + sheet META
+     *     tersembunyi; saat upload dicocokkan dengan pilihan di form supaya
+     *     file outlet A tidak bisa masuk ke outlet B karena salah pilih.
+     */
     public function __construct(
         private readonly Collection $items,
         private readonly array $dates,
         private readonly ?int $departmentId,
         private readonly array $prefill = [],
+        private readonly ?array $context = null,
     ) {
     }
 
     public function sheets(): array
     {
-        return [
-            new OpnameMonthlyTemplateSheet($this->items, $this->dates, $this->departmentId, $this->prefill),
-            new OpnameMonthlyInstructionSheet(),
+        $sheets = [
+            new OpnameMonthlyTemplateSheet($this->items, $this->dates, $this->departmentId, $this->prefill, $this->contextLabel()),
+            new OpnameMonthlyInstructionSheet($this->contextLabel()),
         ];
+
+        if ($this->context !== null) {
+            $sheets[] = new HiddenMetaSheet([
+                ['format', 'SIFOBI_OPNAME_MONTHLY'],
+                ['outlet_id', $this->context['outlet_id']],
+                ['department_id', $this->context['department_id']],
+                ['month', $this->context['month']],
+                ['outlet', $this->context['outlet']],
+                ['departemen', $this->context['department']],
+            ]);
+        }
+
+        return $sheets;
+    }
+
+    private function contextLabel(): ?string
+    {
+        if ($this->context === null) {
+            return null;
+        }
+
+        $month = \Illuminate\Support\Carbon::createFromFormat('Y-m-d', $this->context['month'].'-01')->locale('id')->translatedFormat('F Y');
+
+        return "{$this->context['outlet']} / {$this->context['department']} / {$month}";
     }
 }
 
@@ -81,6 +112,7 @@ class OpnameMonthlyTemplateSheet implements FromArray, ShouldAutoSize, WithEvent
         private readonly array $dates,
         private readonly ?int $departmentId,
         private readonly array $prefill = [],
+        private readonly ?string $contextLabel = null,
     ) {
     }
 
@@ -106,6 +138,12 @@ class OpnameMonthlyTemplateSheet implements FromArray, ShouldAutoSize, WithEvent
                 $headerRow1[] = $date;
                 $headerRow2[] = $subLabel;
             }
+        }
+
+        // Konteks file (outlet / departemen / bulan) ditulis di A1 -- importer
+        // tidak membaca kolom tetap baris 1, jadi aman.
+        if ($this->contextLabel !== null) {
+            $headerRow1[0] = "Item -- {$this->contextLabel}";
         }
 
         $rows = [$headerRow1, $headerRow2];
@@ -200,10 +238,15 @@ class OpnameMonthlyTemplateSheet implements FromArray, ShouldAutoSize, WithEvent
 
 class OpnameMonthlyInstructionSheet implements FromArray, ShouldAutoSize, WithStyles, WithTitle
 {
+    public function __construct(private readonly ?string $contextLabel = null)
+    {
+    }
+
     public function array(): array
     {
         return [
             ['Kolom', 'Keterangan', 'Wajib?'],
+            ...($this->contextLabel !== null ? [['FILE INI UNTUK', $this->contextLabel.' -- saat upload, pilih outlet/departemen/bulan yang SAMA. Kalau beda, file ditolak.', '']] : []),
             ['(baris abu-abu)', 'Nama kategori sebagai baris pemisah -- cuma informasi, tidak perlu diubah', 'Tidak'],
             ['Item', 'Nama item, cuma informasi -- tidak perlu diubah', 'Tidak'],
             ['SKU', 'SKU item, cuma informasi -- tidak perlu diubah', 'Tidak'],
