@@ -47,7 +47,7 @@ beforeEach(function (): void {
 
 function buatItemUtensil(array $override = []): Item
 {
-    return Item::query()->create(array_merge([
+    $item = Item::query()->create(array_merge([
         'tenant_id'             => test()->tenant->id,
         'item_category_id'      => test()->category->id,
         'name'                  => 'Gelas Ukur Tes',
@@ -61,7 +61,19 @@ function buatItemUtensil(array $override = []): Item
         'po_destinations'       => ['UTENSIL_PROJECT'],
         'track_stock'           => false,
         'is_active'             => true,
+        'brand_id'              => test()->outlet->brand_id,
+        'item_source'           => 'UTENSIL_MASTER',
     ], $override));
+
+    $item->outlets()->syncWithoutDetaching([
+        test()->outlet->id => [
+            'tenant_id' => test()->tenant->id,
+            'status' => 'ACTIVE',
+            'opname_frequency' => null,
+        ],
+    ]);
+
+    return $item;
 }
 
 test('katalog utensil hanya berisi barang bertanda utensil dengan foto label departemen dan spesifikasi', function (): void {
@@ -73,7 +85,7 @@ test('katalog utensil hanya berisi barang bertanda utensil dengan foto label dep
     ]);
 
     $response = $this->actingAs($this->user)
-        ->getJson(route('api.items.po-catalog', ['po_type' => 'UTENSIL_PROJECT']));
+        ->getJson(route('api.items.po-catalog', ['po_type' => 'UTENSIL_PROJECT', 'outlet_id' => $this->outlet->id]));
 
     $response->assertOk();
     $items = collect($response->json())->flatten(1)->keyBy('sku');

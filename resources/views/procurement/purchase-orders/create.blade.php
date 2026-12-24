@@ -20,7 +20,7 @@
         <div class="flex items-center gap-2 text-sm">
             <span class="text-gray-400 w-28 shrink-0">Outlet</span>
             @if($canChangeOutlet)
-                <select x-model="outletId" x-on:change="refreshLastPurchases()" class="sf-input text-sm py-1 px-2 h-auto flex-1" required>
+                <select x-model="outletId" x-on:change="onOutletChange()" class="sf-input text-sm py-1 px-2 h-auto flex-1" required>
                     <option value="">Pilih outlet</option>
                     @foreach($outlets as $outletOption)
                         <option value="{{ $outletOption->id }}">{{ $outletOption->name }}</option>
@@ -173,6 +173,7 @@
                                                     <p x-show="item.specification" class="text-[11px] text-gray-500 mt-0.5" x-text="item.specification"></p>
                                                     <div x-show="tab.type === 'UTENSIL_PROJECT'" class="flex flex-wrap gap-1 mt-1">
                                                         <span x-show="item.department_label" class="text-[10px] font-semibold bg-primary-50 text-primary-700 px-1.5 py-0.5 rounded-full" x-text="item.department_label"></span>
+                                                        <span x-show="item.outlet_price !== null && item.outlet_price !== undefined" class="text-[10px] font-semibold bg-green-50 text-green-700 px-1.5 py-0.5 rounded-full" x-text="'Rp ' + Number(item.outlet_price).toLocaleString('id-ID') + ' · harga outlet ini'"></span>
                                                         <span x-show="item.special_category" class="text-[10px] font-semibold bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded-full" x-text="specialCategoryLabel(item.special_category)"></span>
                                                     </div>
                                                 </div>
@@ -668,7 +669,9 @@ function poForm() {
             if (!this.usesCatalogMode(tab.type)) return;
             tab.catalogLoading = true;
             try {
-                const res = await fetch(`/api/items/po-catalog?po_type=${tab.type}`, {
+                const params = new URLSearchParams({ po_type: tab.type });
+                if (tab.type === 'UTENSIL_PROJECT' && this.outletId) params.set('outlet_id', this.outletId);
+                const res = await fetch('/api/items/po-catalog?' + params.toString(), {
                     credentials: 'same-origin',
                     headers:     { Accept: 'application/json' },
                 });
@@ -745,6 +748,14 @@ function poForm() {
                 row.last_purchase = null;
             }
             row.last_purchase_loading = false;
+        },
+
+        onOutletChange() {
+            // Katalog utensil milik outlet pemesan: ganti outlet, muat ulang.
+            this.tabs
+                .filter(t => t.type === 'UTENSIL_PROJECT')
+                .forEach(t => this.loadCatalog(t));
+            this.refreshLastPurchases();
         },
 
         refreshLastPurchases() {

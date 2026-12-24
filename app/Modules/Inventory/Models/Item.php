@@ -3,6 +3,7 @@
 namespace App\Modules\Inventory\Models;
 
 use App\Models\Scopes\TenantScope;
+use App\Modules\Core\Models\Brand;
 use App\Modules\Core\Models\Department;
 use App\Modules\Core\Models\Outlet;
 use Illuminate\Database\Eloquent\Model;
@@ -18,6 +19,7 @@ class Item extends Model
 
     protected $fillable = [
         'tenant_id',
+        'brand_id',
         'item_category_id',
         'inventory_unit_id',
         'purchase_unit_id',
@@ -72,10 +74,10 @@ class Item extends Model
 
     /**
      * Katalog Utensil/Project hanya berisi barang yang memang ditandai untuk
-     * tab ini (hasil sinkronisasi NEXA nanti memberi tanda ini). Barang lama
+     * tab ini (master utensil per brand/outlet memberi tanda ini). Barang lama
      * dengan po_destinations null TIDAK ikut masuk, supaya katalog utensil
      * tidak tercampur seluruh master bahan dan tampil kosong rapi sebelum
-     * katalog NEXA tersinkron.
+     * master utensil diisi.
      */
     public function scopeForUtensilProject(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
     {
@@ -111,6 +113,24 @@ class Item extends Model
             'SERVICE' => 'Service',
             default => $department->name ?: $department->code,
         };
+    }
+
+    /** Brand pemilik barang utensil; null untuk barang lama/bahan baku. */
+    public function brand(): BelongsTo
+    {
+        return $this->belongsTo(Brand::class);
+    }
+
+    /** Harga berlaku barang utensil per outlet. */
+    public function utensilOutletPrices(): HasMany
+    {
+        return $this->hasMany(UtensilItemOutletPrice::class)->orderBy('outlet_id');
+    }
+
+    /** Riwayat pembaruan harga barang utensil per outlet, terbaru dulu. */
+    public function utensilPriceHistories(): HasMany
+    {
+        return $this->hasMany(UtensilItemPriceHistory::class)->latest('id');
     }
 
     public function inventoryUnit(): BelongsTo

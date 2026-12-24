@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Inventory\Models\Item;
+use App\Modules\Inventory\Models\UtensilItemOutletPrice;
 use App\Modules\Procurement\Models\PurchaseOrder;
 use App\Modules\Procurement\Models\PurchaseOrderItem;
 use Illuminate\Http\JsonResponse;
@@ -82,6 +83,27 @@ class PoLastPurchaseController extends Controller
                     'price'         => $last->unit_cost !== null ? (float) $last->unit_cost : null,
                     'supplier_name' => $po->supplier?->name,
                     'po_number'     => $po->po_number,
+                ],
+            ]);
+        }
+
+        $outletPrice = UtensilItemOutletPrice::query()
+            ->where('tenant_id', $tenantId)
+            ->where('item_id', $item->id)
+            ->where('outlet_id', $outletId)
+            ->first();
+
+        if ($outletPrice) {
+            return response()->json([
+                'data' => [
+                    'source'        => 'master_outlet',
+                    'source_label'  => 'Harga master outlet ini',
+                    'purchased_at'  => $outletPrice->updated_at?->toDateString(),
+                    'qty'           => null,
+                    'unit_code'     => $item->baseUnit?->code,
+                    'price'         => (float) $outletPrice->price,
+                    'supplier_name' => $outletPrice->supplier_name,
+                    'po_number'     => null,
                 ],
             ]);
         }

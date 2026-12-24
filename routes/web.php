@@ -384,6 +384,17 @@ Route::middleware(['auth', \App\Http\Middleware\SetPermissionsTeam::class])->gro
             ->name('master-data.ocia-items.bulk-activate-opname');
         Route::post('master-data/ocia-items/bulk-deactivate-opname', [\App\Http\Controllers\MasterData\OciaItemController::class, 'bulkDeactivateForOpname'])
             ->name('master-data.ocia-items.bulk-deactivate-opname');
+
+        // Master barang Utensil/Project per brand/outlet: detail mirip
+        // bahan baku tanpa konversi, harga diperbarui per outlet.
+        Route::patch('master-data/utensil-items/{item}/toggle-active', [\App\Http\Controllers\MasterData\UtensilItemController::class, 'toggleStatus'])
+            ->name('master-data.utensil-items.toggle-active');
+        Route::patch('master-data/utensil-items/{item}/prices', [\App\Http\Controllers\MasterData\UtensilItemController::class, 'updatePrice'])
+            ->name('master-data.utensil-items.prices.update');
+        Route::resource('master-data/utensil-items', \App\Http\Controllers\MasterData\UtensilItemController::class)
+            ->except(['index', 'show'])
+            ->parameters(['utensil-items' => 'item'])
+            ->names('master-data.utensil-items');
     });
 
     Route::middleware('permission:view_master_data')->group(function (): void {
@@ -402,6 +413,11 @@ Route::middleware(['auth', \App\Http\Middleware\SetPermissionsTeam::class])->gro
         Route::resource('master-data/ocia-items', \App\Http\Controllers\MasterData\OciaItemController::class)
             ->only(['index'])
             ->names('master-data.ocia-items');
+
+        Route::resource('master-data/utensil-items', \App\Http\Controllers\MasterData\UtensilItemController::class)
+            ->only(['index', 'show'])
+            ->parameters(['utensil-items' => 'item'])
+            ->names('master-data.utensil-items');
     });
 
     Route::prefix('master-data/import-export')
