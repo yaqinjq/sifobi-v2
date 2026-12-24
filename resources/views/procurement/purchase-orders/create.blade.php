@@ -94,18 +94,21 @@
                         <span x-text="'Memuat katalog ' + tab.label + '…'"></span>
                     </div>
 
-                    {{-- Kosong / belum disinkron --}}
-                    <div x-show="!tab.catalogLoading && tab.catalogEmpty" class="text-center py-10">
+                    {{-- Kosong / belum disinkron (Utensil ditangani di bawah
+                         supaya filter departemen & pencarian tetap tampil) --}}
+                    <div x-show="!tab.catalogLoading && tab.catalogEmpty && tab.type !== 'UTENSIL_PROJECT'" class="text-center py-10">
                         <svg class="w-12 h-12 mx-auto mb-3 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
                         </svg>
                         <p class="text-sm text-gray-500 font-medium mb-1" x-text="'Katalog ' + tab.label + ' belum tersedia'"></p>
                         <p class="text-xs text-gray-400"
-                           x-text="tab.type === 'CENTRAL_KITCHEN' ? 'Admin perlu mengimport katalog terlebih dahulu.' : (tab.type === 'UTENSIL_PROJECT' ? 'Katalog utensil belum tersinkron dari NEXA. Barang yang belum ada bisa diajukan lewat form barang baru di bawah.' : 'Admin perlu menyinkronkan katalog produk di menu Integrasi terlebih dahulu.')"></p>
+                           x-text="tab.type === 'CENTRAL_KITCHEN' ? 'Admin perlu mengimport katalog terlebih dahulu.' : 'Admin perlu menyinkronkan katalog produk di menu Integrasi terlebih dahulu.'"></p>
                     </div>
 
-                    {{-- Katalog sudah ada --}}
-                    <div x-show="!tab.catalogLoading && !tab.catalogEmpty" class="space-y-3">
+                    {{-- Katalog sudah ada; khusus Utensil blok ini tetap tampil
+                         saat kosong agar filter departemen & pencarian tidak
+                         hilang tanpa penjelasan --}}
+                    <div x-show="!tab.catalogLoading && (!tab.catalogEmpty || tab.type === 'UTENSIL_PROJECT')" class="space-y-3">
 
                         {{-- Departemen utensil otomatis dari PIC/staff: terkunci,
                              tidak perlu memilih. Pengguna tanpa departemen
@@ -140,6 +143,20 @@
                                    placeholder="Filter nama produk…"
                                    class="sf-input pl-9 text-sm w-full"
                                    autocomplete="off" />
+                        </div>
+
+                        {{-- Katalog utensil kosong: master dikelola di FBI per
+                             brand/outlet, bukan sinkronisasi dari NEXA --}}
+                        <div x-show="tab.type === 'UTENSIL_PROJECT' && tab.catalogEmpty" class="text-center py-8">
+                            <svg class="w-12 h-12 mx-auto mb-3 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
+                            </svg>
+                            @if($utensilDepartmentLabel)
+                                <p class="text-sm text-gray-500 font-medium mb-1">Belum ada barang master utensil aktif untuk brand/outlet dan departemen {{ $utensilDepartmentLabel }} ini.</p>
+                            @else
+                                <p class="text-sm text-gray-500 font-medium mb-1">Belum ada barang master utensil aktif untuk brand/outlet ini. Akun Anda belum punya departemen, jadi katalog tidak tersaring otomatis ke departemen Anda.</p>
+                            @endif
+                            <p class="text-xs text-gray-400">Isi lewat menu Master Data → Master Barang Utensil, atau ajukan barang baru lewat form di bawah agar tetap bisa order dulu.</p>
                         </div>
 
                         {{-- Badge ringkasan item dipilih --}}
@@ -255,16 +272,22 @@
                     <div class="rounded-xl border border-gray-100 bg-white px-4 py-3 space-y-2">
                         <p class="text-sm font-semibold text-gray-800">Barang belum ada di katalog?</p>
                         <p class="text-xs text-gray-500">Tetap bisa order dulu. Barang otomatis masuk master belum lengkap untuk outlet ini dan atasan/Purchasing diberi notifikasi untuk melengkapi detailnya.</p>
+                        @unless($utensilDepartmentLabel)
+                            <p class="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-2.5 py-2">Departemen dipilih manual karena akun Anda belum punya departemen. PIC/staff yang akunnya berdepartemen otomatis terkunci ke departemennya dan tidak perlu memilih.</p>
+                        @endunless
                         <input type="text" x-model="tab.newItem.name" placeholder="Nama barang *" class="sf-input text-sm w-full" />
                         <input type="text" x-model="tab.newItem.specification" placeholder="Spesifikasi singkat" class="sf-input text-sm w-full" />
-                        <div class="grid grid-cols-2 gap-2">
+                        {{-- items-start: kolom satuan berisi dua field bertumpuk,
+                             tanpa ini dropdown Departemen ikut meregang setinggi
+                             baris grid --}}
+                        <div class="grid grid-cols-2 gap-2 items-start">
                             @if($utensilDepartmentLabel)
-                                <div class="sf-input text-sm flex items-center gap-2 bg-gray-50">
+                                <div class="sf-input text-sm flex items-center gap-2 bg-gray-50 self-start">
                                     <span class="text-gray-400">Departemen</span>
                                     <span class="font-semibold text-gray-800">{{ $utensilDepartmentLabel }}</span>
                                 </div>
                             @else
-                                <select x-model="tab.newItem.department_label" class="sf-input text-sm">
+                                <select x-model="tab.newItem.department_label" class="sf-input text-sm w-full self-start">
                                     <option value="">Departemen *</option>
                                     <option value="Bar">Bar</option>
                                     <option value="Kitchen">Kitchen</option>

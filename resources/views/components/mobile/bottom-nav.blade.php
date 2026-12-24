@@ -18,7 +18,7 @@
          x-transition:leave="transition ease-in duration-150"
          x-transition:leave-start="translate-y-0"
          x-transition:leave-end="translate-y-full"
-         class="fixed inset-x-0 bottom-0 z-50 bg-white rounded-t-2xl shadow-xl"
+         class="fixed inset-x-0 bottom-0 z-50 bg-white rounded-t-2xl shadow-xl max-h-[85vh] overflow-y-auto"
          style="display:none; padding-bottom: env(safe-area-inset-bottom);"
          @click.stop>
         <div class="px-4 pt-3 pb-2">
@@ -40,6 +40,25 @@
                     </span>
                 @endif
             </a>
+
+            {{-- Master Data di sheet Lainnya mengikuti sidebar desktop:
+                 menu ini sebelumnya hanya ada di sidebar, sehingga di
+                 tampilan mobile Master Barang Utensil tidak terjangkau. --}}
+            @can('view_master_data')
+            <p class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2 px-1 mt-2 border-t border-gray-100 pt-2">Master Data</p>
+            <a href="{{ route('master-data.utensil-items.index') }}"
+               class="flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-gray-50 transition-colors">
+                <div class="w-9 h-9 rounded-xl bg-primary-100 flex items-center justify-center shrink-0">
+                    <svg class="w-5 h-5 text-primary-700" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.75">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"/>
+                    </svg>
+                </div>
+                <div>
+                    <p class="text-sm font-semibold text-gray-800">Master Barang Utensil</p>
+                    <p class="text-xs text-gray-400">Barang utensil per brand & outlet, harga per outlet</p>
+                </div>
+            </a>
+            @endcan
 
             <p class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2 px-1 mt-2 border-t border-gray-100 pt-2">Bantuan & Info</p>
             <a href="{{ route('tutorial') }}"
