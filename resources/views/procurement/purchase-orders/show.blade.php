@@ -158,6 +158,43 @@ successfully downloaded text file (SHA: e7cddb1a8ef0de7e0d67e2b821c8a0e72512f0a9
                 @endif
             @endif
 
+
+            @if($purchaseOrder->po_type === \App\Modules\Procurement\Models\PurchaseOrder::TYPE_UTENSIL_PROJECT && $purchaseOrder->sent_at)
+                <dt class="text-gray-500 border-t border-gray-50 pt-2">Status di NEXA</dt>
+                <dd class="text-right border-t border-gray-50 pt-2">
+                    @if($purchaseOrder->external_sync_error)
+                        <span class="badge-void">Gagal kirim ke NEXA</span>
+                    @elseif($purchaseOrder->nexa_status)
+                        <span class="badge-info">{{ $purchaseOrder->nexaStatusLabel() }}</span>
+                    @elseif($purchaseOrder->external_synced_at)
+                        <span class="badge-posted">Diterima NEXA</span>
+                    @else
+                        <span class="badge-pending">Menunggu terkirim ke NEXA</span>
+                    @endif
+                </dd>
+                @if($purchaseOrder->nexa_status === 'waiting_signature' && filled($purchaseOrder->nexa_waiting_for))
+                    <dt class="text-gray-500">Menunggu tanda tangan</dt>
+                    <dd class="text-right text-gray-600">
+                        {{ $purchaseOrder->nexa_waiting_for['signer_name'] ?? '—' }}
+                        @if(filled($purchaseOrder->nexa_waiting_for['signer_title'] ?? null))
+                            <span class="text-xs text-gray-400 block">{{ $purchaseOrder->nexa_waiting_for['signer_title'] }}</span>
+                        @endif
+                    </dd>
+                @endif
+                @if($purchaseOrder->nexa_po_number)
+                    <dt class="text-gray-500">Nomor PO NEXA</dt>
+                    <dd class="text-right font-mono text-gray-600 text-xs">{{ $purchaseOrder->nexa_po_number }}</dd>
+                @endif
+                @if($purchaseOrder->nexa_status_note)
+                    <dt class="text-gray-500">Catatan NEXA</dt>
+                    <dd class="text-right text-gray-600 text-xs">{{ $purchaseOrder->nexa_status_note }}</dd>
+                @endif
+                @if($purchaseOrder->external_sync_error)
+                    <dt class="text-gray-500">Error sinkronisasi</dt>
+                    <dd class="text-right text-red-600 text-xs">{{ $purchaseOrder->external_sync_error }}</dd>
+                @endif
+            @endif
+
             @if($purchaseOrder->closed_at)
                 <dt class="text-gray-500 border-t border-gray-50 pt-2">Diselesaikan oleh</dt>
                 <dd class="text-right text-gray-600 border-t border-gray-50 pt-2">{{ $purchaseOrder->closedBy?->name ?? '—' }}</dd>
@@ -715,6 +752,42 @@ successfully downloaded text file (SHA: e7cddb1a8ef0de7e0d67e2b821c8a0e72512f0a9
                         </p>
                     </div>
                 @endif
+            @endcan
+        @endif
+
+
+        {{-- NEXA (Utensil/Project): kirim ulang bila gagal + polling status
+             cadangan bila callback pernah gagal. --}}
+        @if($purchaseOrder->po_type === \App\Modules\Procurement\Models\PurchaseOrder::TYPE_UTENSIL_PROJECT && $purchaseOrder->canResend())
+            @can('approve_po')
+                @if($purchaseOrder->external_sync_error)
+                    <div class="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
+                        <p class="font-semibold mb-1">Gagal dikirim ke NEXA</p>
+                        <p class="text-xs">{{ $purchaseOrder->external_sync_error }}</p>
+                    </div>
+                    <form method="POST" action="{{ route('procurement.purchase-orders.resend', $purchaseOrder) }}">
+                        @csrf
+                        <button type="submit" class="sf-btn-secondary w-full">
+                            Kirim Ulang ke NEXA
+                        </button>
+                    </form>
+                @elseif($purchaseOrder->external_synced_at)
+                    <div class="rounded-xl bg-green-50 border border-green-200 px-4 py-3 text-sm text-green-700">
+                        <p class="font-semibold">Terkirim ke NEXA</p>
+                        <p class="text-xs mt-0.5">
+                            {{ $purchaseOrder->nexaStatusLabel() ?? 'Diterima staff Purchasing Project' }}
+                            @if($purchaseOrder->nexa_po_number)
+                                &middot; PO {{ $purchaseOrder->nexa_po_number }}
+                            @endif
+                        </p>
+                    </div>
+                @endif
+                <form method="POST" action="{{ route('procurement.purchase-orders.nexa-status', $purchaseOrder) }}">
+                    @csrf
+                    <button type="submit" class="sf-btn-secondary w-full">
+                        Perbarui Status dari NEXA
+                    </button>
+                </form>
             @endcan
         @endif
 

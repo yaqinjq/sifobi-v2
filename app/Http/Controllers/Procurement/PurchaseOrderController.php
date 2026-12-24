@@ -502,12 +502,16 @@ class PurchaseOrderController extends Controller
 
         $purchaseOrder->refresh();
 
-        $target = $purchaseOrder->po_type === PurchaseOrder::TYPE_CENTRAL_KITCHEN ? 'Wipro' : 'OCIA';
+        $target = match ($purchaseOrder->po_type) {
+            PurchaseOrder::TYPE_CENTRAL_KITCHEN => 'Wipro',
+            PurchaseOrder::TYPE_UTENSIL_PROJECT => 'NEXA',
+            default => 'OCIA',
+        };
 
-        // Wipro pushes run in a queue worker (see PushOrderToWiproJob), not
-        // synchronously, so the outcome isn't known yet at this point — OCIA
-        // still pushes synchronously and its result is available immediately.
-        if ($purchaseOrder->po_type === PurchaseOrder::TYPE_CENTRAL_KITCHEN) {
+        // Wipro/NEXA pushes run in a queue worker, not synchronously, so
+        // the outcome isn't known yet at this point — OCIA still pushes
+        // synchronously and its result is available immediately.
+        if (in_array($purchaseOrder->po_type, [PurchaseOrder::TYPE_CENTRAL_KITCHEN, PurchaseOrder::TYPE_UTENSIL_PROJECT], true)) {
             return redirect()
                 ->route('procurement.purchase-orders.show', $purchaseOrder)
                 ->with('success', "Kirim ulang ke {$target} sedang diproses, cek status dalam beberapa saat.");
@@ -521,6 +525,25 @@ class PurchaseOrderController extends Controller
                     ? "Kirim ulang ke {$target} gagal: ".$purchaseOrder->external_sync_error
                     : "PO berhasil dikirim ulang dan diterima {$target}."
             );
+    }
+
+    /** Polling cadangan status NEXA untuk PO Utensil/Project. */
+    public function pollNexaStatus(Request $request, PurchaseOrder $purchaseOrder): RedirectResponse
+    {
+        abort_unless((int) $purchaseOrder->tenant_id === $this->tenantId($request), 403);
+        abort_unless($purchaseOrder->po_type === PurchaseOrder::TYPE_UTENSIL_PROJECT, 404);
+
+        try {
+            $this->service->pollNexaStatus($purchaseOrder);
+        } catch (ValidationException $exception) {
+            return back()->withErrors($exception->errors());
+        }
+
+        $purchaseOrder->refresh();
+
+        return redirect()
+            ->route('procurement.purchase-orders.show', $purchaseOrder)
+            ->with('success', 'Status NEXA diperbarui: '.($purchaseOrder->nexaStatusLabel() ?? 'belum ada status').'.');
     }
 
     /**
