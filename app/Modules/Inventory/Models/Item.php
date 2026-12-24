@@ -59,6 +59,16 @@ class Item extends Model
         });
     }
 
+    /**
+     * URL foto barang untuk ditampilkan, mengikuti pola master data item
+     * (asset('storage/...')). Null bila barang belum punya foto, supaya
+     * frontend menampilkan placeholder, bukan gambar rusak.
+     */
+    public function getPhotoUrlAttribute(): ?string
+    {
+        return $this->photo ? asset('storage/'.$this->photo) : null;
+    }
+
     public function inventoryUnit(): BelongsTo
     {
         return $this->belongsTo(Unit::class, 'inventory_unit_id');
