@@ -1,3 +1,4 @@
+successfully downloaded text file (SHA: e7cddb1a8ef0de7e0d67e2b821c8a0e72512f0a9)
 @extends('layouts.app')
 
 @section('title', 'PO #'.$purchaseOrder->po_number)
@@ -195,9 +196,32 @@
                 @foreach($purchaseOrder->items as $poItem)
                     <div class="px-4 py-3">
                         {{-- Nama item --}}
-                        <p class="text-sm font-semibold text-gray-800 truncate mb-1.5">
-                            {{ $poItem->item?->name ?? '—' }}
-                        </p>
+                        <div class="flex items-center gap-2.5 mb-1.5">
+                            @if($purchaseOrder->po_type === \App\Modules\Procurement\Models\PurchaseOrder::TYPE_UTENSIL_PROJECT)
+                                <div class="h-10 w-10 rounded-xl bg-gray-100 overflow-hidden shrink-0 flex items-center justify-center text-xs font-semibold text-gray-400">
+                                    @if($poItem->photo_snapshot_url ?: $poItem->item?->photo_url)
+                                        <img src="{{ $poItem->photo_snapshot_url ?: $poItem->item?->photo_url }}" alt="{{ $poItem->displayName() }}" loading="lazy" class="h-full w-full object-cover">
+                                    @else
+                                        <span aria-hidden="true">IMG</span>
+                                    @endif
+                                </div>
+                            @endif
+                            <div class="min-w-0">
+                                <p class="text-sm font-semibold text-gray-800 truncate">
+                                    {{ $poItem->displayName() }}
+                                </p>
+                                @if($purchaseOrder->po_type === \App\Modules\Procurement\Models\PurchaseOrder::TYPE_UTENSIL_PROJECT)
+                                    <p class="text-[11px] text-gray-500">
+                                        {{ $poItem->department_label_snapshot ?? $poItem->department?->name ?? '' }}
+                                        @if($poItem->specialCategoryLabel()) &middot; {{ $poItem->specialCategoryLabel() }} @endif
+                                        @if(! $poItem->item_id) &middot; Pengajuan barang baru @endif
+                                    </p>
+                                    @if($poItem->specification_snapshot)
+                                        <p class="text-[11px] text-gray-400">{{ $poItem->specification_snapshot }}</p>
+                                    @endif
+                                @endif
+                            </div>
+                        </div>
 
                         @if($purchaseOrder->canEdit(auth()->user()))
                             {{-- Draft, atau diajukan/disetujui & sedang diedit PIC: qty editable inline --}}
@@ -213,6 +237,19 @@
                                        class="sf-input text-sm py-1.5 px-2 h-auto w-28 font-semibold text-primary-700"
                                        required>
                                 <span class="text-sm text-gray-500 font-medium shrink-0">{{ $poItem->unit?->code ?? '—' }}</span>
+                                @if($purchaseOrder->po_type === \App\Modules\Procurement\Models\PurchaseOrder::TYPE_UTENSIL_PROJECT)
+                                    <input type="number" name="remaining_stock" min="0" step="0.01"
+                                           value="{{ $poItem->remaining_stock !== null ? rtrim(rtrim((string) $poItem->remaining_stock, '0'), '.') : '' }}"
+                                           placeholder="Sisa stok" class="sf-input text-sm py-1.5 px-2 h-auto w-24">
+                                    <select name="reason_code" class="sf-input text-sm py-1.5 px-2 h-auto" required>
+                                        <option value="">Alasan</option>
+                                        @foreach(\App\Modules\Procurement\Models\PurchaseOrderItem::REASON_LABELS as $reasonCode => $reasonLabel)
+                                            <option value="{{ $reasonCode }}" @selected($poItem->reason_code === $reasonCode)>{{ $reasonLabel }}</option>
+                                        @endforeach
+                                    </select>
+                                    <input type="text" name="notes" value="{{ $poItem->notes }}" placeholder="Keterangan"
+                                           class="sf-input text-sm py-1.5 px-2 h-auto flex-1 min-w-28">
+                                @endif
                                 <button type="submit"
                                         class="text-xs text-primary-600 hover:text-primary-800 font-semibold px-2.5 py-1.5 rounded-lg bg-primary-50 hover:bg-primary-100 transition-colors shrink-0">
                                     Simpan
@@ -245,6 +282,12 @@
                             </p>
                         @endif
 
+                        @if($purchaseOrder->po_type === \App\Modules\Procurement\Models\PurchaseOrder::TYPE_UTENSIL_PROJECT)
+                            <p class="text-xs text-gray-500 mt-1">
+                                @if($poItem->remaining_stock !== null) Sisa stok {{ rtrim(rtrim((string) $poItem->remaining_stock, '0'), '.') }} @endif
+                                @if($poItem->reasonLabel()) &middot; Alasan {{ $poItem->reasonLabel() }} @endif
+                            </p>
+                        @endif
                         @if($poItem->notes)
                             <p class="text-xs text-gray-400 mt-1 italic">{{ $poItem->notes }}</p>
                         @endif
@@ -289,7 +332,7 @@
                             <div>
                                 <label class="block text-xs font-medium text-gray-600 mb-1">Item <span class="text-red-400">*</span></label>
                                 <select name="item_id" class="sf-input text-sm" required
-                                        @change="fetchSuggestion($event.target.value)">
+                                        x-on:change="fetchSuggestion($event.target.value)">
                                     <option value="">-- Pilih item --</option>
                                     @foreach($items as $item)
                                         <option value="{{ $item->id }}" @selected(old('item_id') == $item->id)>
@@ -325,7 +368,7 @@
                                     <span class="font-semibold text-red-600"> &middot; kritis</span>
                                 </template>
                             </p>
-                            <button type="button" @click="applySuggestion()"
+                            <button type="button" x-on:click="applySuggestion()"
                                     class="text-xs font-semibold text-blue-700 shrink-0 underline">
                                 Pakai saran
                             </button>
@@ -346,6 +389,24 @@
                                        placeholder="Rp 0" class="sf-input text-sm" />
                             </div>
                         </div>
+
+                        @if($purchaseOrder->po_type === \App\Modules\Procurement\Models\PurchaseOrder::TYPE_UTENSIL_PROJECT)
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-600 mb-1">Sisa stok sekarang <span class="text-red-400">*</span></label>
+                                    <input type="number" name="remaining_stock" step="0.01" min="0" value="{{ old('remaining_stock') }}" class="sf-input text-sm" required />
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-medium text-gray-600 mb-1">Alasan kebutuhan <span class="text-red-400">*</span></label>
+                                    <select name="reason_code" class="sf-input text-sm" required>
+                                        <option value="">-- Pilih alasan --</option>
+                                        @foreach(\App\Modules\Procurement\Models\PurchaseOrderItem::REASON_LABELS as $reasonCode => $reasonLabel)
+                                            <option value="{{ $reasonCode }}" @selected(old('reason_code') === $reasonCode)>{{ $reasonLabel }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                            </div>
+                        @endif
 
                         <div>
                             <label class="block text-xs font-medium text-gray-600 mb-1">Catatan item</label>
@@ -661,7 +722,7 @@
         @if($purchaseOrder->canReject())
             @can('approve_po')
                 <button type="button"
-                        @click="rejectModal = true"
+                        x-on:click="rejectModal = true"
                         class="sf-btn-danger w-full">
                     Tolak PO Ini
                 </button>
@@ -680,7 +741,7 @@
                  x-transition:leave="transition ease-in duration-150"
                  x-transition:leave-end="opacity-0"
                  class="fixed inset-0 z-50 flex items-end md:items-center justify-center p-4 bg-black/40"
-                 @keydown.escape.window="rejectModal = false">
+                 x-on:keydown.escape.window="rejectModal = false">
 
                 <div class="bg-white rounded-2xl shadow-xl w-full max-w-md"
                      x-transition:enter="transition ease-out duration-200"
@@ -710,7 +771,7 @@
                             @enderror
 
                             <div class="flex gap-3 pt-1">
-                                <button type="button" @click="rejectModal = false" class="sf-btn-secondary flex-1">
+                                <button type="button" x-on:click="rejectModal = false" class="sf-btn-secondary flex-1">
                                     Batal
                                 </button>
                                 <button type="submit" class="sf-btn-danger flex-1">

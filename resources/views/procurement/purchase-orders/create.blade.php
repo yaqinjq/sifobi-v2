@@ -20,7 +20,7 @@
         <div class="flex items-center gap-2 text-sm">
             <span class="text-gray-400 w-28 shrink-0">Outlet</span>
             @if($canChangeOutlet)
-                <select x-model="outletId" class="sf-input text-sm py-1 px-2 h-auto flex-1" required>
+                <select x-model="outletId" x-on:change="onOutletChange()" class="sf-input text-sm py-1 px-2 h-auto flex-1" required>
                     <option value="">Pilih outlet</option>
                     @foreach($outlets as $outletOption)
                         <option value="{{ $outletOption->id }}">{{ $outletOption->name }}</option>
@@ -41,7 +41,7 @@
                        x-model="date"
                        min="{{ $today }}"
                        class="sf-input text-sm py-1 px-2 h-auto"
-                       @change="onDateChange()" />
+                       x-on:change="onDateChange()" />
             </div>
         </div>
         <div x-show="isPlanned" x-cloak
@@ -65,7 +65,7 @@
         <div class="flex gap-1 bg-gray-100 rounded-xl p-1">
             <template x-for="tab in tabs" :key="tab.type">
                 <button type="button"
-                        @click="activeTab = tab.type"
+                        x-on:click="activeTab = tab.type"
                         :class="activeTab === tab.type
                             ? 'bg-white shadow-sm text-gray-900 font-semibold'
                             : 'text-gray-500'"
@@ -101,11 +101,22 @@
                         </svg>
                         <p class="text-sm text-gray-500 font-medium mb-1" x-text="'Katalog ' + tab.label + ' belum tersedia'"></p>
                         <p class="text-xs text-gray-400"
-                           x-text="tab.type === 'CENTRAL_KITCHEN' ? 'Admin perlu mengimport katalog terlebih dahulu.' : 'Admin perlu menyinkronkan katalog produk di menu Integrasi terlebih dahulu.'"></p>
+                           x-text="tab.type === 'CENTRAL_KITCHEN' ? 'Admin perlu mengimport katalog terlebih dahulu.' : (tab.type === 'UTENSIL_PROJECT' ? 'Katalog utensil belum tersinkron dari NEXA. Barang yang belum ada bisa diajukan lewat form barang baru di bawah.' : 'Admin perlu menyinkronkan katalog produk di menu Integrasi terlebih dahulu.')"></p>
                     </div>
 
                     {{-- Katalog sudah ada --}}
                     <div x-show="!tab.catalogLoading && !tab.catalogEmpty" class="space-y-3">
+
+                        {{-- Filter departemen khusus Utensil/Project --}}
+                        <div x-show="tab.type === 'UTENSIL_PROJECT'" class="flex gap-1 bg-gray-100 rounded-xl p-1">
+                            <template x-for="dept in ['Semua', 'Bar', 'Kitchen', 'Service']" :key="dept">
+                                <button type="button"
+                                        x-on:click="tab.departmentFilter = dept"
+                                        :class="tab.departmentFilter === dept ? 'bg-white shadow-sm text-gray-900 font-semibold' : 'text-gray-500'"
+                                        class="flex-1 rounded-lg py-1.5 text-xs transition-all"
+                                        x-text="dept"></button>
+                            </template>
+                        </div>
 
                         {{-- Filter bar --}}
                         <div class="relative">
@@ -158,11 +169,17 @@
                                                 <div class="flex-1 min-w-0">
                                                     <p class="text-sm font-medium text-gray-800 leading-tight" x-text="item.name"></p>
                                                     <p class="text-[11px] text-gray-400 mt-0.5"
-                                                       x-text="item.sku + ' · ' + (item.conversion_hint || item.unit_code)"></p>
+                                                       x-text="(item.sku ? item.sku + ' · ' : '') + (item.conversion_hint || item.unit_code)"></p>
+                                                    <p x-show="item.specification" class="text-[11px] text-gray-500 mt-0.5" x-text="item.specification"></p>
+                                                    <div x-show="tab.type === 'UTENSIL_PROJECT'" class="flex flex-wrap gap-1 mt-1">
+                                                        <span x-show="item.department_label" class="text-[10px] font-semibold bg-primary-50 text-primary-700 px-1.5 py-0.5 rounded-full" x-text="item.department_label"></span>
+                                                        <span x-show="item.outlet_price !== null && item.outlet_price !== undefined" class="text-[10px] font-semibold bg-green-50 text-green-700 px-1.5 py-0.5 rounded-full" x-text="'Rp ' + Number(item.outlet_price).toLocaleString('id-ID') + ' · harga outlet ini'"></span>
+                                                        <span x-show="item.special_category" class="text-[10px] font-semibold bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded-full" x-text="specialCategoryLabel(item.special_category)"></span>
+                                                    </div>
                                                 </div>
                                                 {{-- Toggle add/remove --}}
                                                 <button type="button"
-                                                        @click="toggleCatalogItem(tab, item)"
+                                                        x-on:click="toggleCatalogItem(tab, item)"
                                                         :class="isSelected(tab, item.id)
                                                             ? 'bg-primary-600 text-white border-primary-600'
                                                             : 'bg-white text-primary-600 border-primary-200 hover:border-primary-400'"
@@ -183,16 +200,90 @@
                                                  class="flex items-center gap-2 mt-2 pl-1">
                                                 <input type="number"
                                                        :value="getItemQty(tab, item.id)"
-                                                       @input="setItemQty(tab, item.id, $event.target.value)"
+                                                       x-on:input="setItemQty(tab, item.id, $event.target.value)"
                                                        min="0.001"
                                                        step="0.001"
                                                        placeholder="Jumlah"
                                                        class="sf-input text-sm py-1 px-2 h-auto w-28" />
                                                 <span class="text-sm text-gray-600 font-semibold" x-text="item.unit_code"></span>
                                             </div>
+                                            {{-- Isian wajib Utensil/Project --}}
+                                            <div x-show="tab.type === 'UTENSIL_PROJECT' && isSelected(tab, item.id)" class="mt-2 pl-1 space-y-2">
+                                                <div class="flex flex-wrap items-center gap-2">
+                                                    <label class="text-xs text-gray-500">Sisa stok</label>
+                                                    <input type="number" min="0" step="0.01" placeholder="0"
+                                                           :value="getRow(tab, item.id)?.remaining_stock ?? ''"
+                                                           x-on:input="setRowField(tab, item.id, 'remaining_stock', $event.target.value)"
+                                                           class="sf-input text-sm py-1 px-2 h-auto w-24" />
+                                                    <select :value="getRow(tab, item.id)?.reason_code ?? ''"
+                                                            x-on:change="setRowField(tab, item.id, 'reason_code', $event.target.value)"
+                                                            class="sf-input text-sm py-1 px-2 h-auto flex-1 min-w-36">
+                                                        <option value="">Pilih alasan kebutuhan</option>
+                                                        <option value="rusak">Rusak</option>
+                                                        <option value="kurang">Kurang</option>
+                                                        <option value="operasional">Operasional</option>
+                                                        <option value="barang_baru">Barang baru</option>
+                                                        <option value="lainnya">Lainnya</option>
+                                                    </select>
+                                                </div>
+                                                <input type="text" placeholder="Keterangan (wajib bila alasan lainnya)"
+                                                       :value="getRow(tab, item.id)?.notes ?? ''"
+                                                       x-on:input="setRowField(tab, item.id, 'notes', $event.target.value)"
+                                                       class="sf-input text-sm py-1 px-2 h-auto w-full" />
+                                                <p class="text-[11px] text-gray-500" x-text="lastPurchaseText(getRow(tab, item.id))"></p>
+                                            </div>
                                         </div>
                                     </template>
                                 </div>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+
+                {{-- ========== Utensil/Project: pengajuan barang baru ========== --}}
+                <div x-show="tab.type === 'UTENSIL_PROJECT'" class="mt-3 space-y-3">
+                    <div class="rounded-xl border border-gray-100 bg-white px-4 py-3 space-y-2">
+                        <p class="text-sm font-semibold text-gray-800">Barang belum ada di katalog?</p>
+                        <p class="text-xs text-gray-500">Ajukan sebagai barang baru. Staff Purchasing Project akan memeriksa dan memberi kode barangnya.</p>
+                        <input type="text" x-model="tab.newItem.name" placeholder="Nama barang *" class="sf-input text-sm w-full" />
+                        <input type="text" x-model="tab.newItem.specification" placeholder="Spesifikasi singkat" class="sf-input text-sm w-full" />
+                        <div class="grid grid-cols-2 gap-2">
+                            <select x-model="tab.newItem.department_label" class="sf-input text-sm">
+                                <option value="">Departemen *</option>
+                                <option value="Bar">Bar</option>
+                                <option value="Kitchen">Kitchen</option>
+                                <option value="Service">Service</option>
+                            </select>
+                            <select x-model="tab.newItem.unit_id" class="sf-input text-sm">
+                                <option value="">Satuan *</option>
+                                @foreach($units as $unit)
+                                    <option value="{{ $unit->id }}">{{ $unit->name }} ({{ $unit->code }})</option>
+                                @endforeach
+                            </select>
+                            <input type="number" x-model="tab.newItem.qty" min="0.001" step="0.001" placeholder="Qty order *" class="sf-input text-sm" />
+                            <input type="number" x-model="tab.newItem.remaining_stock" min="0" step="0.01" placeholder="Sisa stok (boleh kosong)" class="sf-input text-sm" />
+                            <select x-model="tab.newItem.special_category" class="sf-input text-sm col-span-2">
+                                <option value="">Kategori khusus (opsional)</option>
+                                <option value="lnb">L&amp;B</option>
+                                <option value="elektronik">Elektronik</option>
+                                <option value="seragam">Seragam</option>
+                            </select>
+                        </div>
+                        <input type="text" x-model="tab.newItem.notes" placeholder="Keterangan kebutuhan" class="sf-input text-sm w-full" />
+                        <button type="button" x-on:click="addNewItem(tab)" class="sf-btn-secondary w-full text-sm">+ Tambah Pengajuan Barang Baru</button>
+                    </div>
+
+                    <div x-show="tab.items.filter(i => !i.item_id).length > 0" class="space-y-2">
+                        <template x-for="(row, rowIdx) in tab.items" :key="row.client_key || row.item_id">
+                            <div x-show="!row.item_id" class="rounded-xl border border-amber-100 bg-amber-50 px-3 py-2.5 flex items-center gap-3">
+                                <div class="flex-1 min-w-0">
+                                    <p class="text-sm font-semibold text-gray-800 truncate" x-text="row.name"></p>
+                                    <p class="text-[11px] text-gray-500" x-text="'Barang baru · ' + row.department_label + (row.specification ? ' · ' + row.specification : '')"></p>
+                                    <p class="text-[11px] text-gray-500" x-text="'Qty ' + row.qty + ' ' + row.unit_code + (row.remaining_stock !== '' && row.remaining_stock !== null ? ' · Sisa ' + row.remaining_stock : '')"></p>
+                                </div>
+                                <button type="button" x-on:click="removeItem(tab, rowIdx)" class="shrink-0 text-red-400 hover:text-red-600 transition-colors p-1" aria-label="Hapus pengajuan">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                                </button>
                             </div>
                         </template>
                     </div>
@@ -223,8 +314,8 @@
                         <input type="text"
                                :value="tab.search"
                                @input.debounce.350ms="tab.search = $event.target.value; doSearch(tab)"
-                               @focus="if (tab.search.length >= 1) doSearch(tab)"
-                               @keydown.escape="closeResults(tab)"
+                               x-on:focus="if (tab.search.length >= 1) doSearch(tab)"
+                               x-on:keydown.escape="closeResults(tab)"
                                placeholder="Ketik nama item..."
                                class="sf-input pl-9 text-sm w-full"
                                autocomplete="off"
@@ -245,7 +336,7 @@
                              class="absolute z-30 left-0 right-0 top-full mt-1 bg-white rounded-xl shadow-xl border border-gray-100 overflow-hidden max-h-64 overflow-y-auto">
                             <template x-for="result in tab.results" :key="result.id">
                                 <button type="button"
-                                        @mousedown.prevent="selectItem(tab, result)"
+                                        x-on:mousedown.prevent="selectItem(tab, result)"
                                         class="w-full text-left px-4 py-2.5 hover:bg-primary-50 flex items-center gap-3 border-b border-gray-50 last:border-0 transition-colors">
                                     <div class="h-10 w-10 rounded-xl bg-gray-100 overflow-hidden shrink-0 flex items-center justify-center text-xs font-semibold text-gray-400">
                                         <template x-if="result.photo_url && !result.photo_error">
@@ -283,7 +374,7 @@
                                     <div class="flex items-center gap-2 mt-1.5">
                                         <input type="number"
                                                :value="row.qty"
-                                               @input="row.qty = $event.target.value"
+                                               x-on:input="row.qty = $event.target.value"
                                                min="0.001"
                                                step="0.001"
                                                placeholder="Jumlah"
@@ -292,7 +383,7 @@
                                     </div>
                                 </div>
                                 <button type="button"
-                                        @click="removeItem(tab, rowIdx)"
+                                        x-on:click="removeItem(tab, rowIdx)"
                                         class="shrink-0 text-red-400 hover:text-red-600 transition-colors p-1">
                                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -315,6 +406,8 @@
             </div>
         </template>
 
+        <div x-show="submitError && !showConfirm" x-cloak class="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700" x-text="submitError"></div>
+
         {{-- Ringkasan per tab --}}
         <div class="rounded-xl bg-gray-50 border border-gray-100 px-4 py-3">
             <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Ringkasan</p>
@@ -333,7 +426,7 @@
     {{-- Simpan button --}}
     <div id="po-submit-bar" class="fixed inset-x-0 z-50 bg-white border-t border-gray-100 px-4 py-3">
         <button type="button"
-                @click="openConfirm()"
+                x-on:click="openConfirm()"
                 :disabled="!hasItems"
                 :class="hasItems ? '' : 'opacity-40 cursor-not-allowed'"
                 class="sf-btn-primary w-full min-h-12 text-base font-semibold">
@@ -368,7 +461,7 @@
          x-transition:leave="transition ease-in duration-150"
          x-transition:leave-end="opacity-0"
          class="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/50 backdrop-blur-sm"
-         @keydown.escape.window="showConfirm = false"
+         x-on:keydown.escape.window="showConfirm = false"
          x-cloak>
 
         <div class="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md max-h-[90vh] max-h-[90dvh] flex flex-col overflow-hidden"
@@ -443,7 +536,7 @@
                                 </div>
                                 {{-- Items --}}
                                 <div class="divide-y divide-gray-50">
-                                    <template x-for="(row, idx) in tab.items.filter(i => parseFloat(i.qty) > 0)" :key="row.item_id">
+                                    <template x-for="(row, idx) in tab.items.filter(i => parseFloat(i.qty) > 0)" :key="row.client_key || row.item_id">
                                         <div class="flex items-center justify-between px-4 py-2.5 gap-3">
                                             <div class="flex items-center gap-2.5 min-w-0">
                                                 <span class="w-5 h-5 rounded-full bg-gray-100 text-gray-400 text-[10px] font-bold flex items-center justify-center shrink-0"
@@ -456,7 +549,11 @@
                                                         <span aria-hidden="true">IMG</span>
                                                     </template>
                                                 </div>
-                                                <span class="text-sm text-gray-800 truncate" x-text="row.name"></span>
+                                                <span class="min-w-0">
+                                                    <span class="block text-sm text-gray-800 truncate" x-text="row.name"></span>
+                                                    <span x-show="tab.type === 'UTENSIL_PROJECT'" class="block text-[11px] text-gray-500"
+                                                          x-text="utensilRowSummary(row)"></span>
+                                                </span>
                                             </div>
                                             <div class="shrink-0 flex items-baseline gap-1">
                                                 <span class="text-sm font-bold text-primary-700" x-text="row.qty"></span>
@@ -482,13 +579,13 @@
             {{-- Action Buttons --}}
             <div class="px-6 pb-6 pt-2 flex gap-3 shrink-0 border-t border-gray-100">
                 <button type="button"
-                        @click="showConfirm = false"
+                        x-on:click="showConfirm = false"
                         :disabled="submitting"
                         class="sf-btn-secondary flex-1 min-h-12">
                     Batal
                 </button>
                 <button type="button"
-                        @click="submitBatch()"
+                        x-on:click="submitBatch()"
                         :disabled="submitting"
                         class="sf-btn-primary flex-1 min-h-12 flex items-center justify-center gap-2">
                     <svg x-show="submitting" class="w-4 h-4 animate-spin shrink-0" fill="none" viewBox="0 0 24 24">
@@ -511,7 +608,15 @@
 <script>
 function poForm() {
     const typeLabels = @json($typeLabels);
+    const units      = @json($units);
     const today      = '{{ $today }}';
+    const reasonLabels = {
+        rusak: 'Rusak', kurang: 'Kurang', operasional: 'Operasional',
+        barang_baru: 'Barang baru', lainnya: 'Lainnya',
+    };
+    const specialCategoryLabels = {
+        lnb: 'L&B', elektronik: 'Elektronik', seragam: 'Seragam', barang_baru: 'Barang baru',
+    };
 
     return {
         tabs:        [],
@@ -538,6 +643,11 @@ function poForm() {
                 catalogFilter:  '',
                 catalogLoading: false,
                 catalogEmpty:   false,
+                departmentFilter: 'Semua',
+                newItem: {
+                    name: '', specification: '', department_label: '', unit_id: '',
+                    qty: '', remaining_stock: '', special_category: '', notes: '',
+                },
             }));
             this.activeTab = this.tabs.length > 0 ? this.tabs[0].type : '';
 
@@ -552,14 +662,16 @@ function poForm() {
         // ── Marketplace helpers ─────────────────────────────────────────────
 
         usesCatalogMode(type) {
-            return ['CENTRAL_KITCHEN', 'OCIA_ROASTERY'].includes(type);
+            return ['CENTRAL_KITCHEN', 'OCIA_ROASTERY', 'UTENSIL_PROJECT'].includes(type);
         },
 
         async loadCatalog(tab) {
             if (!this.usesCatalogMode(tab.type)) return;
             tab.catalogLoading = true;
             try {
-                const res = await fetch(`/api/items/po-catalog?po_type=${tab.type}`, {
+                const params = new URLSearchParams({ po_type: tab.type });
+                if (tab.type === 'UTENSIL_PROJECT' && this.outletId) params.set('outlet_id', this.outletId);
+                const res = await fetch('/api/items/po-catalog?' + params.toString(), {
                     credentials: 'same-origin',
                     headers:     { Accept: 'application/json' },
                 });
@@ -578,11 +690,120 @@ function poForm() {
         filteredCatalog(tab) {
             const filter = tab.catalogFilter.toLowerCase().trim();
             return Object.entries(tab.catalog).map(([kat, items]) => {
-                const filtered = filter
-                    ? items.filter(i => i.name.toLowerCase().includes(filter) || i.sku.toLowerCase().includes(filter))
-                    : items;
+                let filtered = items;
+                if (tab.type === 'UTENSIL_PROJECT' && tab.departmentFilter !== 'Semua') {
+                    filtered = filtered.filter(i => i.department_label === tab.departmentFilter);
+                }
+                if (filter) {
+                    filtered = filtered.filter(i =>
+                        i.name.toLowerCase().includes(filter)
+                        || (i.sku || '').toLowerCase().includes(filter)
+                        || (i.specification || '').toLowerCase().includes(filter)
+                        || (i.department_label || '').toLowerCase().includes(filter));
+                }
                 return [kat, filtered];
             }).filter(([, items]) => items.length > 0);
+        },
+
+        specialCategoryLabel(code) {
+            return specialCategoryLabels[code] || code || '';
+        },
+
+        getRow(tab, itemId) {
+            return tab.items.find(i => i.item_id === itemId) || null;
+        },
+
+        setRowField(tab, itemId, field, val) {
+            const row = this.getRow(tab, itemId);
+            if (row) row[field] = val;
+        },
+
+        lastPurchaseText(row) {
+            if (!row) return '';
+            if (row.last_purchase_loading) return 'Memuat pembelian terakhir…';
+            const last = row.last_purchase;
+            if (!last) return 'Belum ada riwayat pembelian untuk outlet ini.';
+            const parts = [last.source_label];
+            if (last.purchased_at) parts.push(last.purchased_at);
+            if (last.qty !== null && last.qty !== undefined) parts.push('qty ' + last.qty + (last.unit_code ? ' ' + last.unit_code : ''));
+            if (last.price !== null && last.price !== undefined) parts.push('Rp ' + Number(last.price).toLocaleString('id-ID'));
+            if (last.supplier_name) parts.push(last.supplier_name);
+            if (last.po_number) parts.push(last.po_number);
+            return parts.join(' · ');
+        },
+
+        async fetchLastPurchase(tab, row) {
+            if (tab.type !== 'UTENSIL_PROJECT' || !row.item_id) return;
+            row.last_purchase_loading = true;
+            try {
+                const params = new URLSearchParams({ item_id: row.item_id });
+                if (this.outletId) params.set('outlet_id', this.outletId);
+                const res = await fetch('/api/items/last-purchase?' + params.toString(), {
+                    credentials: 'same-origin',
+                    headers: { Accept: 'application/json' },
+                });
+                const data = res.ok ? await res.json() : null;
+                row.last_purchase = data?.data ?? null;
+            } catch {
+                row.last_purchase = null;
+            }
+            row.last_purchase_loading = false;
+        },
+
+        onOutletChange() {
+            // Katalog utensil milik outlet pemesan: ganti outlet, muat ulang.
+            this.tabs
+                .filter(t => t.type === 'UTENSIL_PROJECT')
+                .forEach(t => this.loadCatalog(t));
+            this.refreshLastPurchases();
+        },
+
+        refreshLastPurchases() {
+            this.tabs
+                .filter(t => t.type === 'UTENSIL_PROJECT')
+                .forEach(t => t.items.filter(i => i.item_id).forEach(row => this.fetchLastPurchase(t, row)));
+        },
+
+        addNewItem(tab) {
+            const form = tab.newItem;
+            if (!form.name.trim() || !form.department_label || !form.unit_id || !(parseFloat(form.qty) > 0)) {
+                this.submitError = 'Pengajuan barang baru wajib mengisi nama, departemen, satuan, dan qty order.';
+                return;
+            }
+            const unit = units.find(u => String(u.id) === String(form.unit_id));
+            tab.items.push({
+                client_key: 'baru-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
+                item_id: null,
+                name: form.name.trim(),
+                specification: form.specification.trim() || null,
+                department_label: form.department_label,
+                special_category: form.special_category || 'barang_baru',
+                photo_url: null,
+                unit_id: parseInt(form.unit_id),
+                unit_code: unit?.code ?? '',
+                qty: form.qty,
+                remaining_stock: form.remaining_stock,
+                reason_code: 'barang_baru',
+                notes: form.notes.trim() || null,
+                last_purchase: null,
+            });
+            tab.newItem = {
+                name: '', specification: '', department_label: '', unit_id: '',
+                qty: '', remaining_stock: '', special_category: '', notes: '',
+            };
+            this.submitError = '';
+        },
+
+        utensilRowSummary(row) {
+            const parts = [];
+            if (row.department_label) parts.push(row.department_label);
+            if (!row.item_id) parts.push('Pengajuan barang baru');
+            if (row.remaining_stock !== '' && row.remaining_stock !== null && row.remaining_stock !== undefined) {
+                parts.push('Sisa ' + row.remaining_stock);
+            }
+            if (row.reason_code) parts.push(reasonLabels[row.reason_code] || row.reason_code);
+            if (row.notes) parts.push(row.notes);
+            return parts.join(' · ');
         },
 
         toggleCatalogItem(tab, item) {
@@ -590,14 +811,25 @@ function poForm() {
             if (idx >= 0) {
                 tab.items.splice(idx, 1);
             } else {
-                tab.items.push({
+                const row = {
+                    client_key: 'item-' + item.id,
                     item_id:   item.id,
                     name:      item.name,
+                    specification: item.specification ?? null,
+                    department_label: item.department_label ?? null,
+                    special_category: item.special_category ?? null,
                     photo_url: item.photo_url ?? null,
                     unit_id:   item.unit_id,
                     unit_code: item.unit_code,
                     qty:       '',
-                });
+                    remaining_stock: '',
+                    reason_code: '',
+                    notes: '',
+                    last_purchase: null,
+                    last_purchase_loading: false,
+                };
+                tab.items.push(row);
+                this.fetchLastPurchase(tab, row);
             }
         },
 
@@ -645,12 +877,20 @@ function poForm() {
             tab.search  = '';
             if (tab.items.find(i => i.item_id === result.id)) return;
             tab.items.push({
+                client_key: 'item-' + result.id,
                 item_id:   result.id,
                 name:      result.name,
+                specification: result.specification ?? null,
+                department_label: result.department_label ?? null,
+                special_category: result.special_category ?? null,
                 photo_url: result.photo_url ?? null,
                 unit_id:   result.unit_id,
                 unit_code: result.unit_code,
                 qty:       '',
+                remaining_stock: '',
+                reason_code: '',
+                notes: '',
+                last_purchase: null,
             });
         },
 
@@ -670,6 +910,23 @@ function poForm() {
                 return;
             }
             @endif
+            const utensilTab = this.tabs.find(t => t.type === 'UTENSIL_PROJECT');
+            if (utensilTab) {
+                for (const row of utensilTab.items.filter(i => parseFloat(i.qty) > 0)) {
+                    if (row.item_id && (row.remaining_stock === '' || row.remaining_stock === null || parseFloat(row.remaining_stock) < 0)) {
+                        this.submitError = 'Sisa stok sekarang wajib diisi untuk ' + row.name + '.';
+                        return;
+                    }
+                    if (!row.reason_code) {
+                        this.submitError = 'Alasan kebutuhan wajib dipilih untuk ' + row.name + '.';
+                        return;
+                    }
+                    if (row.reason_code === 'lainnya' && !String(row.notes || '').trim()) {
+                        this.submitError = 'Keterangan wajib diisi untuk ' + row.name + ' karena alasannya lainnya.';
+                        return;
+                    }
+                }
+            }
             this.submitError = '';
             this.showConfirm = true;
         },
@@ -686,6 +943,14 @@ function poForm() {
                         item_id:     i.item_id,
                         unit_id:     i.unit_id,
                         qty_ordered: parseFloat(i.qty),
+                        remaining_stock: i.remaining_stock === '' || i.remaining_stock === null || i.remaining_stock === undefined
+                            ? null : parseFloat(i.remaining_stock),
+                        reason_code: i.reason_code || null,
+                        notes:       i.notes || null,
+                        item_name:   i.item_id ? null : i.name,
+                        specification: i.specification || null,
+                        department_label: i.department_label || null,
+                        special_category: i.special_category || null,
                     }));
                 }
             });

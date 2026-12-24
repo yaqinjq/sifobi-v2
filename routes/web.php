@@ -330,6 +330,9 @@ Route::middleware(['auth', \App\Http\Middleware\SetPermissionsTeam::class])->gro
     Route::get('api/items/po-catalog', \App\Http\Controllers\Api\PoCatalogBrowseController::class)
         ->name('api.items.po-catalog');
 
+    Route::get('api/items/last-purchase', \App\Http\Controllers\Api\PoLastPurchaseController::class)
+        ->name('api.items.last-purchase');
+
     // Path diawali 'api/' SENGAJA (meski didaftar di web.php, bukan api.php)
     // -- bootstrap/app.php::shouldRenderJsonWhen() cuma balas JSON otomatis
     // utk exception (mis. ValidationException) kalau path cocok 'api/*',
@@ -381,6 +384,17 @@ Route::middleware(['auth', \App\Http\Middleware\SetPermissionsTeam::class])->gro
             ->name('master-data.ocia-items.bulk-activate-opname');
         Route::post('master-data/ocia-items/bulk-deactivate-opname', [\App\Http\Controllers\MasterData\OciaItemController::class, 'bulkDeactivateForOpname'])
             ->name('master-data.ocia-items.bulk-deactivate-opname');
+
+        // Master barang Utensil/Project per brand/outlet: detail mirip
+        // bahan baku tanpa konversi, harga diperbarui per outlet.
+        Route::patch('master-data/utensil-items/{item}/toggle-active', [\App\Http\Controllers\MasterData\UtensilItemController::class, 'toggleStatus'])
+            ->name('master-data.utensil-items.toggle-active');
+        Route::patch('master-data/utensil-items/{item}/prices', [\App\Http\Controllers\MasterData\UtensilItemController::class, 'updatePrice'])
+            ->name('master-data.utensil-items.prices.update');
+        Route::resource('master-data/utensil-items', \App\Http\Controllers\MasterData\UtensilItemController::class)
+            ->except(['index', 'show'])
+            ->parameters(['utensil-items' => 'item'])
+            ->names('master-data.utensil-items');
     });
 
     Route::middleware('permission:view_master_data')->group(function (): void {
@@ -399,6 +413,11 @@ Route::middleware(['auth', \App\Http\Middleware\SetPermissionsTeam::class])->gro
         Route::resource('master-data/ocia-items', \App\Http\Controllers\MasterData\OciaItemController::class)
             ->only(['index'])
             ->names('master-data.ocia-items');
+
+        Route::resource('master-data/utensil-items', \App\Http\Controllers\MasterData\UtensilItemController::class)
+            ->only(['index', 'show'])
+            ->parameters(['utensil-items' => 'item'])
+            ->names('master-data.utensil-items');
     });
 
     Route::prefix('master-data/import-export')

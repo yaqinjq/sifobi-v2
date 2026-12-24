@@ -55,7 +55,7 @@ class ItemController extends Controller
             ->with(['baseUnit', 'inventoryUnit', 'purchaseUnit', 'category', 'primaryDepartment', 'departments', 'jenis'])
             ->withCount('outlets')
             ->where('tenant_id', $tenantId)
-            ->where(fn ($q) => $q->whereNull('item_source')->orWhereNotIn('item_source', ['WIPRO', 'OCIA']));
+            ->where(fn ($q) => $q->whereNull('item_source')->orWhereNotIn('item_source', ['WIPRO', 'OCIA', 'UTENSIL_MASTER', 'NEXA_PP']));
 
         if ($typeFilter !== '') {
             $query->where('item_type', $typeFilter);

@@ -3,6 +3,7 @@
 namespace App\Modules\Inventory\Models;
 
 use App\Models\Scopes\TenantScope;
+use App\Modules\Core\Models\Brand;
 use App\Modules\Core\Models\Department;
 use App\Modules\Core\Models\Outlet;
 use Illuminate\Database\Eloquent\Model;
@@ -18,6 +19,7 @@ class Item extends Model
 
     protected $fillable = [
         'tenant_id',
+        'brand_id',
         'item_category_id',
         'inventory_unit_id',
         'purchase_unit_id',
@@ -45,6 +47,7 @@ class Item extends Model
         'is_active',
         'po_destinations',
         'item_source',
+        'special_category',
     ];
 
     /**
@@ -67,6 +70,67 @@ class Item extends Model
     public function getPhotoUrlAttribute(): ?string
     {
         return $this->photo ? asset('storage/'.$this->photo) : null;
+    }
+
+    /**
+     * Katalog Utensil/Project hanya berisi barang yang memang ditandai untuk
+     * tab ini (master utensil per brand/outlet memberi tanda ini). Barang lama
+     * dengan po_destinations null TIDAK ikut masuk, supaya katalog utensil
+     * tidak tercampur seluruh master bahan dan tampil kosong rapi sebelum
+     * master utensil diisi.
+     */
+    public function scopeForUtensilProject(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        return $query->where(function ($q) {
+            $q->whereJsonContains('po_destinations', 'UTENSIL_PROJECT')
+              ->orWhere('item_source', 'NEXA_PP');
+        });
+    }
+
+    public function getSpecificationAttribute(): ?string
+    {
+        $parts = array_filter([
+            trim((string) $this->description),
+            trim((string) $this->keterangan_pembeda),
+        ]);
+
+        return $parts ? implode(' · ', array_unique($parts)) : null;
+    }
+
+    public function getDepartmentLabelAttribute(): ?string
+    {
+        $department = $this->primaryDepartment;
+        if (! $department) {
+            $department = $this->relationLoaded('departments') ? $this->departments->first() : null;
+        }
+        if (! $department) {
+            return null;
+        }
+
+        return match (strtoupper(trim((string) ($department->code ?: $department->name)))) {
+            'BAR' => 'Bar',
+            'KITCHEN' => 'Kitchen',
+            'SERVICE' => 'Service',
+            default => $department->name ?: $department->code,
+        };
+    }
+
+    /** Brand pemilik barang utensil; null untuk barang lama/bahan baku. */
+    public function brand(): BelongsTo
+    {
+        return $this->belongsTo(Brand::class);
+    }
+
+    /** Harga berlaku barang utensil per outlet. */
+    public function utensilOutletPrices(): HasMany
+    {
+        return $this->hasMany(UtensilItemOutletPrice::class)->orderBy('outlet_id');
+    }
+
+    /** Riwayat pembaruan harga barang utensil per outlet, terbaru dulu. */
+    public function utensilPriceHistories(): HasMany
+    {
+        return $this->hasMany(UtensilItemPriceHistory::class)->latest('id');
     }
 
     public function inventoryUnit(): BelongsTo

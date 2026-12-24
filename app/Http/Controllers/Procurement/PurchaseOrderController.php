@@ -105,10 +105,15 @@ class PurchaseOrderController extends Controller
             ->orderBy('name')
             ->get(['id', 'name']);
 
+        $units = Unit::query()
+            ->where('tenant_id', $tenantId)
+            ->orderBy('name')
+            ->get(['id', 'name', 'code']);
+
         $today = now()->toDateString();
 
         return view('procurement.purchase-orders.create', compact(
-            'outlet', 'outlets', 'canChangeOutlet', 'department', 'typeLabels', 'suppliers', 'today'
+            'outlet', 'outlets', 'canChangeOutlet', 'department', 'typeLabels', 'suppliers', 'units', 'today'
         ));
     }
 
@@ -129,9 +134,16 @@ class PurchaseOrderController extends Controller
             'notes'                 => ['nullable', 'string', 'max:2000'],
             'tabs'                  => ['required', 'array', 'min:1'],
             'tabs.*'                => ['array'],
-            'tabs.*.*.item_id'      => ['required', 'integer', Rule::exists('items', 'id')->where('tenant_id', $tenantId)],
+            'tabs.*.*.item_id'      => ['nullable', 'integer', Rule::exists('items', 'id')->where('tenant_id', $tenantId)],
             'tabs.*.*.unit_id'      => ['required', 'integer', Rule::exists('units', 'id')->where('tenant_id', $tenantId)],
             'tabs.*.*.qty_ordered'  => ['required', 'numeric', 'min:0.001'],
+            'tabs.*.*.remaining_stock' => ['nullable', 'numeric', 'min:0'],
+            'tabs.*.*.reason_code'  => ['nullable', Rule::in(array_keys(PurchaseOrderItem::REASON_LABELS))],
+            'tabs.*.*.notes'        => ['nullable', 'string', 'max:500'],
+            'tabs.*.*.item_name'    => ['nullable', 'string', 'max:255'],
+            'tabs.*.*.specification' => ['nullable', 'string', 'max:1000'],
+            'tabs.*.*.department_label' => ['nullable', Rule::in(['Bar', 'Kitchen', 'Service'])],
+            'tabs.*.*.special_category' => ['nullable', Rule::in(array_keys(PurchaseOrderItem::SPECIAL_CATEGORY_LABELS))],
             'supplier_id'           => ['nullable', 'integer', Rule::exists('suppliers', 'id')->where('tenant_id', $tenantId)],
         ];
 
@@ -158,6 +170,14 @@ class PurchaseOrderController extends Controller
             return response()->json([
                 'message' => $exception->getMessage(),
                 'errors' => $exception->errors(),
+            ], 422);
+        }
+
+        $batchErrors = $this->validateBatchTabs($request, $tenantId, $data['tabs'] ?? []);
+        if ($batchErrors !== []) {
+            return response()->json([
+                'message' => 'Data Purchase Order belum lengkap.',
+                'errors' => $batchErrors,
             ], 422);
         }
 
@@ -192,7 +212,7 @@ class PurchaseOrderController extends Controller
         $pos = PurchaseOrder::query()
             ->where('tenant_id', $tenantId)
             ->whereIn('id', $ids)
-            ->with(['outlet', 'department', 'items.item', 'items.unit'])
+            ->with(['outlet', 'department', 'items.item', 'items.unit', 'items.department'])
             ->get();
 
         abort_if($pos->isEmpty(), 404);
@@ -242,6 +262,7 @@ class PurchaseOrderController extends Controller
             'closedBy',
             'items.item.inventoryUnit',
             'items.unit',
+            'items.department',
             'approvalEvents.actor',
             'shipments.goodsReceipt',
             'goodsReceipts',
@@ -259,11 +280,13 @@ class PurchaseOrderController extends Controller
                     fn ($q) => $q->where('item_source', 'WIPRO'),
                     fn ($q) => $purchaseOrder->po_type === PurchaseOrder::TYPE_OCIA_ROASTERY
                         ? $q->where('item_source', 'OCIA')
-                        : $q->where('track_stock', true)->forPoType($purchaseOrder->po_type)
+                        : ($purchaseOrder->po_type === PurchaseOrder::TYPE_UTENSIL_PROJECT
+                            ? $q->forUtensilProject()
+                            : $q->where('track_stock', true)->forPoType($purchaseOrder->po_type))
                 )
-                ->with(['inventoryUnit'])
+                ->with(['inventoryUnit', 'purchaseUnit', 'primaryDepartment', 'departments'])
                 ->orderBy('name')
-                ->get(['id', 'name', 'canonical_sku', 'inventory_unit_id']);
+                ->get(['id', 'name', 'canonical_sku', 'photo', 'description', 'keterangan_pembeda', 'inventory_unit_id', 'purchase_unit_id', 'primary_department_id', 'special_category']);
 
             $units = Unit::query()
                 ->where('tenant_id', $tenantId)
@@ -280,13 +303,25 @@ class PurchaseOrderController extends Controller
 
         abort_unless((int) $purchaseOrder->tenant_id === $tenantId, 403);
 
+        $isUtensil = $purchaseOrder->po_type === PurchaseOrder::TYPE_UTENSIL_PROJECT;
+
         $validated = $request->validate([
-            'item_id'     => ['required', 'integer', Rule::exists('items', 'id')->where('tenant_id', $tenantId)],
+            'item_id'     => [$isUtensil ? 'nullable' : 'required', 'integer', Rule::exists('items', 'id')->where('tenant_id', $tenantId)],
             'unit_id'     => ['required', 'integer', Rule::exists('units', 'id')->where('tenant_id', $tenantId)],
             'qty_ordered' => ['required', 'numeric', 'min:0.000001'],
             'unit_cost'   => ['nullable', 'numeric', 'min:0'],
             'notes'       => ['nullable', 'string', 'max:500'],
+            'remaining_stock' => ['nullable', 'numeric', 'min:0'],
+            'reason_code' => ['nullable', Rule::in(array_keys(PurchaseOrderItem::REASON_LABELS))],
+            'item_name'   => ['nullable', 'string', 'max:255'],
+            'specification' => ['nullable', 'string', 'max:1000'],
+            'department_label' => ['nullable', Rule::in(['Bar', 'Kitchen', 'Service'])],
+            'special_category' => ['nullable', Rule::in(array_keys(PurchaseOrderItem::SPECIAL_CATEGORY_LABELS))],
         ]);
+
+        if ($isUtensil) {
+            $this->validateUtensilItem($tenantId, $validated);
+        }
 
         $this->service->addItem($purchaseOrder, $tenantId, $validated, $request->user());
 
@@ -317,11 +352,32 @@ class PurchaseOrderController extends Controller
         abort_unless((int) $item->purchase_order_id === (int) $purchaseOrder->id, 404);
         abort_unless($purchaseOrder->canEdit($request->user()), 403);
 
+        $isUtensil = $purchaseOrder->po_type === PurchaseOrder::TYPE_UTENSIL_PROJECT;
+
         $validated = $request->validate([
             'qty_ordered' => ['required', 'numeric', 'min:0.001'],
+            'remaining_stock' => ['nullable', 'numeric', 'min:0'],
+            'reason_code' => ['nullable', Rule::in(array_keys(PurchaseOrderItem::REASON_LABELS))],
+            'notes'       => ['nullable', 'string', 'max:500'],
         ]);
 
-        $item->update(['qty_ordered' => $validated['qty_ordered']]);
+        $updates = ['qty_ordered' => $validated['qty_ordered']];
+        if ($isUtensil) {
+            if ($item->item_id && ! isset($validated['remaining_stock'])) {
+                throw ValidationException::withMessages(['remaining_stock' => 'Sisa stok sekarang wajib diisi untuk barang katalog Utensil/Project.']);
+            }
+            if (empty($validated['reason_code'])) {
+                throw ValidationException::withMessages(['reason_code' => 'Alasan kebutuhan wajib dipilih untuk item Utensil/Project.']);
+            }
+            if ($validated['reason_code'] === 'lainnya' && empty($validated['notes'])) {
+                throw ValidationException::withMessages(['notes' => 'Keterangan wajib diisi bila alasan kebutuhan adalah lainnya.']);
+            }
+            $updates['remaining_stock'] = $validated['remaining_stock'] ?? null;
+            $updates['reason_code'] = $validated['reason_code'];
+            $updates['notes'] = $validated['notes'] ?? null;
+        }
+
+        $item->update($updates);
 
         return redirect()
             ->route('procurement.purchase-orders.show', $purchaseOrder)
@@ -465,6 +521,112 @@ class PurchaseOrderController extends Controller
                     ? "Kirim ulang ke {$target} gagal: ".$purchaseOrder->external_sync_error
                     : "PO berhasil dikirim ulang dan diterima {$target}."
             );
+    }
+
+    /**
+     * Validasi per tab yang tidak bisa dinyatakan rule biasa: hak departemen
+     * atas tab, item memang boleh diorder di tab itu, dan isian wajib
+     * Utensil/Project (sisa stok + alasan, atau pengajuan barang baru).
+     *
+     * @param  array<string, mixed>  $tabs
+     * @return array<string, string[]>
+     */
+    private function validateBatchTabs(Request $request, int $tenantId, array $tabs): array
+    {
+        $errors = [];
+        $user = $request->user();
+        $department = $user->department_id
+            ? Department::query()->where('tenant_id', $tenantId)->find($user->department_id)
+            : null;
+        $allowedTypes = $department
+            ? $department->allowedPoTypes()
+            : array_keys(PurchaseOrder::TYPE_LABELS_ACTIVE);
+
+        foreach ($tabs as $poType => $items) {
+            if (! is_array($items) || $items === []) {
+                continue;
+            }
+
+            if (! array_key_exists($poType, PurchaseOrder::TYPE_LABELS_ACTIVE)) {
+                $errors["tabs.{$poType}"][] = 'Tipe Purchase Order tidak dikenal.';
+                continue;
+            }
+
+            if (! in_array($poType, $allowedTypes, true)) {
+                $errors["tabs.{$poType}"][] = 'Departemen Anda tidak berhak membuat Purchase Order '.PurchaseOrder::TYPE_LABELS_ACTIVE[$poType].'.';
+                continue;
+            }
+
+            foreach ($items as $index => $item) {
+                $prefix = "tabs.{$poType}.{$index}";
+
+                if ($poType !== PurchaseOrder::TYPE_UTENSIL_PROJECT) {
+                    if (empty($item['item_id'])) {
+                        $errors["{$prefix}.item_id"][] = 'Item wajib dipilih.';
+                    }
+                    continue;
+                }
+
+                try {
+                    $this->validateUtensilItem($tenantId, is_array($item) ? $item : []);
+                } catch (ValidationException $exception) {
+                    foreach ($exception->errors() as $field => $messages) {
+                        foreach ($messages as $message) {
+                            $errors["{$prefix}.{$field}"][] = $message;
+                        }
+                    }
+                }
+            }
+        }
+
+        return $errors;
+    }
+
+    /**
+     * @param  array<string, mixed>  $item
+     */
+    private function validateUtensilItem(int $tenantId, array $item): void
+    {
+        $errors = [];
+
+        if (empty($item['reason_code'])) {
+            $errors['reason_code'][] = 'Alasan kebutuhan wajib dipilih untuk item Utensil/Project.';
+        }
+
+        if (($item['reason_code'] ?? null) === 'lainnya' && empty($item['notes'])) {
+            $errors['notes'][] = 'Keterangan wajib diisi bila alasan kebutuhan adalah lainnya.';
+        }
+
+        if (! empty($item['item_id'])) {
+            if (! isset($item['remaining_stock']) || $item['remaining_stock'] === '') {
+                $errors['remaining_stock'][] = 'Sisa stok sekarang wajib diisi untuk barang katalog Utensil/Project.';
+            }
+
+            $eligible = Item::query()
+                ->where('tenant_id', $tenantId)
+                ->where('is_active', true)
+                ->forUtensilProject()
+                ->whereKey((int) $item['item_id'])
+                ->exists();
+
+            if (! $eligible) {
+                $errors['item_id'][] = 'Item ini belum terdaftar di katalog Utensil/Project.';
+            }
+        } else {
+            if (empty($item['item_name'])) {
+                $errors['item_name'][] = 'Nama barang wajib diisi untuk pengajuan barang baru.';
+            }
+            if (empty($item['department_label'])) {
+                $errors['department_label'][] = 'Departemen barang baru wajib dipilih (Bar, Kitchen, atau Service).';
+            }
+            if (($item['reason_code'] ?? null) !== 'barang_baru') {
+                $errors['reason_code'][] = 'Pengajuan barang yang belum ada di katalog harus beralasan barang baru.';
+            }
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
     }
 
     private function tenantId(Request $request): int

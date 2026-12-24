@@ -32,17 +32,20 @@ class PurchaseOrder extends Model
     const TYPE_OCIA_ROASTERY   = 'OCIA_ROASTERY';
     const TYPE_CENTRAL_KITCHEN = 'CENTRAL_KITCHEN';
     const TYPE_DRYGOOD         = 'DRYGOOD';
+    const TYPE_UTENSIL_PROJECT = 'UTENSIL_PROJECT';
 
     const TYPE_LABELS = [
         self::TYPE_OCIA_ROASTERY   => 'OCIA / Roastery',
         self::TYPE_CENTRAL_KITCHEN => 'Central Kitchen (Wipro)',
         self::TYPE_DRYGOOD         => 'Drygood / Purchasing',
+        self::TYPE_UTENSIL_PROJECT => 'Utensil/Project',
     ];
 
     const TYPE_LABELS_ACTIVE = [
         self::TYPE_OCIA_ROASTERY   => 'OCIA / Roastery',
         self::TYPE_CENTRAL_KITCHEN => 'Central Kitchen (Wipro)',
         self::TYPE_DRYGOOD         => 'Drygood / Purchasing',
+        self::TYPE_UTENSIL_PROJECT => 'Utensil/Project',
     ];
 
     const STATUS_LABELS = [
@@ -82,6 +85,8 @@ class PurchaseOrder extends Model
             'external_synced_at'  => 'datetime',
             'wipro_shipped_at'    => 'datetime',
             'wipro_excluded_items' => 'array',
+            'nexa_waiting_for'    => 'array',
+            'nexa_last_event_at'  => 'datetime',
         ];
     }
 
