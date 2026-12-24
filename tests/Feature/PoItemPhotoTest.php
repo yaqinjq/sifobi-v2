@@ -144,3 +144,22 @@ test('foto item tenant lain tidak bocor ke katalog dan pencarian PO', function (
     expect(collect($pencarian->json())->pluck('sku'))
         ->not->toContain('FOTO-LAIN-001');
 });
+
+test('halaman create Purchase Order ter-render dan handler foto tidak bentrok direktif Blade @error', function (): void {
+    // Regresi 500 24 Des 2026: handler Alpine ditulis @error="..." sehingga
+    // ter-compile sebagai direktif validasi Blade tanpa @enderror dan compiled
+    // view cacat. Handler yang benar adalah x-on:error="...".
+    $blade = file_get_contents(resource_path('views/procurement/purchase-orders/create.blade.php'));
+
+    expect($blade)
+        ->not->toContain('@error=')
+        ->toContain('x-on:error="item.photo_error = true"')
+        ->toContain('x-on:error="result.photo_error = true"')
+        ->toContain('x-on:error="row.photo_error = true"');
+
+    $this->actingAs($this->user)
+        ->get(route('procurement.purchase-orders.create'))
+        ->assertOk()
+        ->assertSee('x-on:error=', false)
+        ->assertDontSee('@error=', false);
+});
