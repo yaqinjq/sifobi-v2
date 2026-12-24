@@ -158,6 +158,9 @@
                             <div class="flex items-center gap-2 mb-0.5 flex-wrap">
                                 <p class="text-sm font-semibold text-gray-800 font-mono">{{ $po->po_number }}</p>
                                 <span class="shrink-0 {{ $po->statusBadgeClass() }} text-xs">{{ $po->statusLabel() }}</span>
+                                @if($po->po_type === \App\Modules\Procurement\Models\PurchaseOrder::TYPE_UTENSIL_PROJECT && $po->nexa_status)
+                                    <span class="shrink-0 badge-info text-xs">NEXA: {{ $po->nexaStatusLabel() }}</span>
+                                @endif
                             </div>
                             <p class="text-xs text-gray-500">
                                 {{ $po->typeLabel() }}

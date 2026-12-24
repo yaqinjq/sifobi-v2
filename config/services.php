@@ -28,6 +28,13 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    // Callback status NEXA Purchasing Project ke FBI. Nilainya hanya dari
+    // .env server FBI dan harus sama dengan PP_FBI_CALLBACK_API_KEY di
+    // server NEXA. Kosong berarti callback ditolak dan FBI memakai polling.
+    'nexa' => [
+        'callback_api_key' => env('NEXA_CALLBACK_API_KEY'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

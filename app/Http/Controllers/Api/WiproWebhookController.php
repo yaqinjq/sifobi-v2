@@ -51,7 +51,7 @@ class WiproWebhookController extends Controller
         $header        = $request->header('Authorization', '');
         $token         = str_starts_with($header, 'Bearer ') ? substr($header, 7) : $header;
 
-        if (! $expectedToken || $token !== $expectedToken) {
+        if (! $expectedToken || ! hash_equals((string) $expectedToken, (string) $token)) {
             return response()->json(['success' => false, 'message' => 'Unauthorized.'], 401);
         }
 

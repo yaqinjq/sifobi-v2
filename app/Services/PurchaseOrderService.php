@@ -23,6 +23,7 @@ class PurchaseOrderService
     public function __construct(
         private readonly WiproIntegrationService $wipro = new WiproIntegrationService(),
         private readonly OciaIntegrationService $ocia = new OciaIntegrationService(),
+        private readonly NexaIntegrationService $nexa = new NexaIntegrationService(),
         private readonly NotificationRecipientResolver $recipients = new NotificationRecipientResolver(),
     ) {}
 
@@ -299,6 +300,8 @@ class PurchaseOrderService
             $this->syncToWipro($po);
         } elseif ($po->po_type === PurchaseOrder::TYPE_OCIA_ROASTERY) {
             $this->syncToOcia($po);
+        } elseif ($po->po_type === PurchaseOrder::TYPE_UTENSIL_PROJECT) {
+            $this->syncToNexa($po);
         }
 
         return $po->refresh();
@@ -317,8 +320,45 @@ class PurchaseOrderService
             $this->syncToWipro($po);
         } elseif ($po->po_type === PurchaseOrder::TYPE_OCIA_ROASTERY) {
             $this->syncToOcia($po);
+        } elseif ($po->po_type === PurchaseOrder::TYPE_UTENSIL_PROJECT) {
+            $this->syncToNexa($po);
         } else {
             throw ValidationException::withMessages(['status' => 'Tipe PO ini tidak mendukung kirim ulang ke sistem eksternal.']);
+        }
+
+        return $po->refresh();
+    }
+
+    /**
+     * Queue a SENT Utensil/Project PO to the NEXA Purchasing Project queue.
+     * Kegagalan kirim tidak membatalkan status SENT; error tercatat di PO
+     * dan bisa dikirim ulang manual dengan idempotency_key yang sama.
+     */
+    private function syncToNexa(PurchaseOrder $po): void
+    {
+        $this->nexa->idempotencyKey($po);
+
+        $po->forceFill([
+            'external_sync_error' => null,
+        ])->save();
+
+        \App\Jobs\PushOrderToNexaJob::dispatch($po->id);
+    }
+
+    /**
+     * Polling cadangan status NEXA bila callback pernah gagal. Dipanggil
+     * manual dari detail PO; tidak ada scheduler baru.
+     */
+    public function pollNexaStatus(PurchaseOrder $po): PurchaseOrder
+    {
+        if ($po->po_type !== PurchaseOrder::TYPE_UTENSIL_PROJECT) {
+            throw ValidationException::withMessages(['status' => 'Polling status NEXA hanya untuk PO Utensil/Project.']);
+        }
+
+        try {
+            $this->nexa->pullStatus($po);
+        } catch (NexaIntegrationException $exception) {
+            throw ValidationException::withMessages(['status' => 'Gagal mengambil status dari NEXA: '.$exception->getMessage()]);
         }
 
         return $po->refresh();

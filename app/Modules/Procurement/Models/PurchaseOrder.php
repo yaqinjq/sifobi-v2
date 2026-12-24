@@ -48,6 +48,18 @@ class PurchaseOrder extends Model
         self::TYPE_UTENSIL_PROJECT => 'Utensil/Project',
     ];
 
+    /** Status proses di NEXA Purchasing Project untuk PO Utensil/Project. */
+    const NEXA_STATUS_LABELS = [
+        'received'          => 'Diterima staff Purchasing Project',
+        'price_confirmed'   => 'Konfirmasi harga',
+        'waiting_signature' => 'Menunggu tanda tangan',
+        'po_issued'         => 'PO terbit',
+        'shipped_to_outlet' => 'Dikirim ke outlet',
+        'completed'         => 'Selesai',
+        'returned'          => 'Dikembalikan untuk diperbaiki',
+        'rejected'          => 'Ditolak Purchasing Project',
+    ];
+
     const STATUS_LABELS = [
         self::STATUS_DRAFT     => 'Draft',
         self::STATUS_SUBMITTED => 'Diajukan',
@@ -172,6 +184,13 @@ class PurchaseOrder extends Model
     public function statusLabel(): string
     {
         return self::STATUS_LABELS[$this->status] ?? $this->status;
+    }
+
+    public function nexaStatusLabel(): ?string
+    {
+        return $this->nexa_status
+            ? (self::NEXA_STATUS_LABELS[$this->nexa_status] ?? $this->nexa_status)
+            : null;
     }
 
     public function typeLabel(): string

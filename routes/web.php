@@ -104,6 +104,13 @@ Route::get('/offline', function () {
 Route::post('/api/wipro/dispatch-notification', [\App\Http\Controllers\Api\WiproWebhookController::class, 'dispatchNotification'])
     ->name('api.wipro.dispatch-notification');
 
+// Callback status NEXA Purchasing Project — auth sendiri lewat token
+// server-ke-server (X-API-KEY), bukan session. Lihat
+// NexaStatusCallbackController.
+Route::post('/api/integrations/nexa/status-callback', \App\Http\Controllers\Api\NexaStatusCallbackController::class)
+    ->middleware('throttle:120,1')
+    ->name('api.nexa.status-callback');
+
 // Inbound outlet-list pull dari Wipro — auth sendiri lewat bearer token, bukan session.
 Route::get('/api/outlets', [\App\Http\Controllers\Api\WiproOutletController::class, 'index'])
     ->name('api.wipro.outlets');
@@ -880,6 +887,10 @@ Route::middleware(['auth', \App\Http\Middleware\SetPermissionsTeam::class])->gro
             Route::post('/{purchaseOrder}/resend', [PurchaseOrderController::class, 'resend'])
                 ->middleware('permission:approve_po')
                 ->name('resend');
+
+            Route::post('/{purchaseOrder}/nexa-status', [PurchaseOrderController::class, 'pollNexaStatus'])
+                ->middleware('permission:approve_po')
+                ->name('nexa-status');
         });
 
     // ── Menu & Resep (R&D + HPP) ─────────────────────────────────────────
