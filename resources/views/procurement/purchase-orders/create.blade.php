@@ -149,7 +149,7 @@
                                             <div class="flex items-center gap-2">
                                                 <div class="h-11 w-11 rounded-xl bg-gray-100 overflow-hidden shrink-0 flex items-center justify-center text-xs font-semibold text-gray-400">
                                                     <template x-if="item.photo_url && !item.photo_error">
-                                                        <img :src="item.photo_url" :alt="item.name" loading="lazy" class="h-full w-full object-cover" @error="item.photo_error = true">
+                                                        <img :src="item.photo_url" :alt="item.name" loading="lazy" class="h-full w-full object-cover" x-on:error="item.photo_error = true">
                                                     </template>
                                                     <template x-if="!item.photo_url || item.photo_error">
                                                         <span aria-hidden="true">IMG</span>
@@ -249,7 +249,7 @@
                                         class="w-full text-left px-4 py-2.5 hover:bg-primary-50 flex items-center gap-3 border-b border-gray-50 last:border-0 transition-colors">
                                     <div class="h-10 w-10 rounded-xl bg-gray-100 overflow-hidden shrink-0 flex items-center justify-center text-xs font-semibold text-gray-400">
                                         <template x-if="result.photo_url && !result.photo_error">
-                                            <img :src="result.photo_url" :alt="result.name" loading="lazy" class="h-full w-full object-cover" @error="result.photo_error = true">
+                                            <img :src="result.photo_url" :alt="result.name" loading="lazy" class="h-full w-full object-cover" x-on:error="result.photo_error = true">
                                         </template>
                                         <template x-if="!result.photo_url || result.photo_error">
                                             <span aria-hidden="true">IMG</span>
@@ -272,7 +272,7 @@
                             <div class="rounded-xl border border-gray-100 bg-white px-3 py-2.5 flex items-center gap-3 shadow-sm">
                                 <div class="h-10 w-10 rounded-xl bg-gray-100 overflow-hidden shrink-0 flex items-center justify-center text-xs font-semibold text-gray-400">
                                     <template x-if="row.photo_url && !row.photo_error">
-                                        <img :src="row.photo_url" :alt="row.name" loading="lazy" class="h-full w-full object-cover" @error="row.photo_error = true">
+                                        <img :src="row.photo_url" :alt="row.name" loading="lazy" class="h-full w-full object-cover" x-on:error="row.photo_error = true">
                                     </template>
                                     <template x-if="!row.photo_url || row.photo_error">
                                         <span aria-hidden="true">IMG</span>
@@ -450,7 +450,7 @@
                                                       x-text="idx + 1"></span>
                                                 <div class="h-8 w-8 rounded-xl bg-gray-100 overflow-hidden shrink-0 flex items-center justify-center text-xs font-semibold text-gray-400">
                                                     <template x-if="row.photo_url && !row.photo_error">
-                                                        <img :src="row.photo_url" :alt="row.name" loading="lazy" class="h-full w-full object-cover" @error="row.photo_error = true">
+                                                        <img :src="row.photo_url" :alt="row.name" loading="lazy" class="h-full w-full object-cover" x-on:error="row.photo_error = true">
                                                     </template>
                                                     <template x-if="!row.photo_url || row.photo_error">
                                                         <span aria-hidden="true">IMG</span>
