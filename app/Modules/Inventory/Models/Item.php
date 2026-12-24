@@ -48,6 +48,11 @@ class Item extends Model
         'po_destinations',
         'item_source',
         'special_category',
+        'master_status',
+        'quick_master_key',
+        'master_created_by',
+        'master_completed_by',
+        'master_completed_at',
     ];
 
     /**
@@ -85,6 +90,12 @@ class Item extends Model
             $q->whereJsonContains('po_destinations', 'UTENSIL_PROJECT')
               ->orWhere('item_source', 'NEXA_PP');
         });
+    }
+
+    /** Master dibuat cepat dari order dan detailnya belum dilengkapi. */
+    public function isMasterIncomplete(): bool
+    {
+        return $this->master_status === 'INCOMPLETE';
     }
 
     public function getSpecificationAttribute(): ?string
@@ -345,6 +356,7 @@ class Item extends Model
             'is_active'          => 'boolean',
             'po_destinations'    => 'array',
             'item_source'        => 'string',
+            'master_completed_at' => 'datetime',
         ];
     }
 }

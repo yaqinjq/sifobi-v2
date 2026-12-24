@@ -14,6 +14,7 @@ use App\Modules\Procurement\Models\PurchaseOrder;
 use App\Modules\Procurement\Models\PurchaseOrderItem;
 use App\Modules\Receiving\Models\Supplier;
 use App\Services\PurchaseOrderService;
+use App\Services\UtensilQuickMasterService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -112,8 +113,14 @@ class PurchaseOrderController extends Controller
 
         $today = now()->toDateString();
 
+        // Departemen utensil otomatis dari PIC/staff yang login: label
+        // Bar/Kitchen/Service terkunci, tidak perlu dipilih. Pengguna
+        // tanpa departemen tetap memilih label di form barang baru.
+        $utensilDepartmentLabel = app(UtensilQuickMasterService::class)->departmentLabel($department);
+
         return view('procurement.purchase-orders.create', compact(
-            'outlet', 'outlets', 'canChangeOutlet', 'department', 'typeLabels', 'suppliers', 'units', 'today'
+            'outlet', 'outlets', 'canChangeOutlet', 'department', 'typeLabels', 'suppliers', 'units', 'today',
+            'utensilDepartmentLabel'
         ));
     }
 
@@ -135,14 +142,15 @@ class PurchaseOrderController extends Controller
             'tabs'                  => ['required', 'array', 'min:1'],
             'tabs.*'                => ['array'],
             'tabs.*.*.item_id'      => ['nullable', 'integer', Rule::exists('items', 'id')->where('tenant_id', $tenantId)],
-            'tabs.*.*.unit_id'      => ['required', 'integer', Rule::exists('units', 'id')->where('tenant_id', $tenantId)],
+            'tabs.*.*.unit_id'      => ['nullable', 'integer', Rule::exists('units', 'id')->where('tenant_id', $tenantId)],
+            'tabs.*.*.unit_name'    => ['nullable', 'string', 'max:50'],
             'tabs.*.*.qty_ordered'  => ['required', 'numeric', 'min:0.001'],
             'tabs.*.*.remaining_stock' => ['nullable', 'numeric', 'min:0'],
             'tabs.*.*.reason_code'  => ['nullable', Rule::in(array_keys(PurchaseOrderItem::REASON_LABELS))],
             'tabs.*.*.notes'        => ['nullable', 'string', 'max:500'],
             'tabs.*.*.item_name'    => ['nullable', 'string', 'max:255'],
             'tabs.*.*.specification' => ['nullable', 'string', 'max:1000'],
-            'tabs.*.*.department_label' => ['nullable', Rule::in(['Bar', 'Kitchen', 'Service'])],
+            'tabs.*.*.department_label' => ['nullable', 'string', 'max:50'],
             'tabs.*.*.special_category' => ['nullable', Rule::in(array_keys(PurchaseOrderItem::SPECIAL_CATEGORY_LABELS))],
             'supplier_id'           => ['nullable', 'integer', Rule::exists('suppliers', 'id')->where('tenant_id', $tenantId)],
         ];
@@ -307,7 +315,8 @@ class PurchaseOrderController extends Controller
 
         $validated = $request->validate([
             'item_id'     => [$isUtensil ? 'nullable' : 'required', 'integer', Rule::exists('items', 'id')->where('tenant_id', $tenantId)],
-            'unit_id'     => ['required', 'integer', Rule::exists('units', 'id')->where('tenant_id', $tenantId)],
+            'unit_id'     => [$isUtensil ? 'nullable' : 'required', 'integer', Rule::exists('units', 'id')->where('tenant_id', $tenantId)],
+            'unit_name'   => ['nullable', 'string', 'max:50'],
             'qty_ordered' => ['required', 'numeric', 'min:0.000001'],
             'unit_cost'   => ['nullable', 'numeric', 'min:0'],
             'notes'       => ['nullable', 'string', 'max:500'],
@@ -315,12 +324,15 @@ class PurchaseOrderController extends Controller
             'reason_code' => ['nullable', Rule::in(array_keys(PurchaseOrderItem::REASON_LABELS))],
             'item_name'   => ['nullable', 'string', 'max:255'],
             'specification' => ['nullable', 'string', 'max:1000'],
-            'department_label' => ['nullable', Rule::in(['Bar', 'Kitchen', 'Service'])],
+            'department_label' => ['nullable', 'string', 'max:50'],
             'special_category' => ['nullable', Rule::in(array_keys(PurchaseOrderItem::SPECIAL_CATEGORY_LABELS))],
         ]);
 
         if ($isUtensil) {
-            $this->validateUtensilItem($tenantId, $validated);
+            $userDepartment = $request->user()->department_id
+                ? Department::query()->where('tenant_id', $tenantId)->find($request->user()->department_id)
+                : null;
+            $this->validateUtensilItem($tenantId, $validated, $userDepartment);
         }
 
         $this->service->addItem($purchaseOrder, $tenantId, $validated, $request->user());
@@ -587,11 +599,14 @@ class PurchaseOrderController extends Controller
                     if (empty($item['item_id'])) {
                         $errors["{$prefix}.item_id"][] = 'Item wajib dipilih.';
                     }
+                    if (empty($item['unit_id'])) {
+                        $errors["{$prefix}.unit_id"][] = 'Satuan wajib dipilih.';
+                    }
                     continue;
                 }
 
                 try {
-                    $this->validateUtensilItem($tenantId, is_array($item) ? $item : []);
+                    $this->validateUtensilItem($tenantId, is_array($item) ? $item : [], $department);
                 } catch (ValidationException $exception) {
                     foreach ($exception->errors() as $field => $messages) {
                         foreach ($messages as $message) {
@@ -608,9 +623,19 @@ class PurchaseOrderController extends Controller
     /**
      * @param  array<string, mixed>  $item
      */
-    private function validateUtensilItem(int $tenantId, array $item): void
+    private function validateUtensilItem(int $tenantId, array $item, ?Department $userDepartment = null): void
     {
         $errors = [];
+        $quickMaster = app(UtensilQuickMasterService::class);
+        $autoLabel = $quickMaster->departmentLabel($userDepartment);
+
+        if (empty($item['unit_id']) && empty(trim((string) ($item['unit_name'] ?? '')))) {
+            $errors['unit_id'][] = 'Satuan wajib dipilih atau ditulis.';
+        }
+        if ($autoLabel && ! empty($item['department_label'])
+            && strcasecmp(trim((string) $item['department_label']), $autoLabel) !== 0) {
+            $errors['department_label'][] = 'Departemen order Utensil/Project mengikuti departemen akun Anda ('.$autoLabel.'), tidak bisa diganti.';
+        }
 
         if (empty($item['reason_code'])) {
             $errors['reason_code'][] = 'Alasan kebutuhan wajib dipilih untuk item Utensil/Project.';
@@ -628,18 +653,26 @@ class PurchaseOrderController extends Controller
             $eligible = Item::query()
                 ->where('tenant_id', $tenantId)
                 ->where('is_active', true)
+                ->where(fn ($q) => $q->whereNull('master_status')->orWhere('master_status', '!=', 'INCOMPLETE'))
                 ->forUtensilProject()
+                ->when($userDepartment, fn ($q) => $q->where(fn ($d) => $d
+                    ->where('primary_department_id', $userDepartment->id)
+                    ->orWhereHas('departments', fn ($dep) => $dep->where('departments.id', $userDepartment->id))))
                 ->whereKey((int) $item['item_id'])
                 ->exists();
 
             if (! $eligible) {
-                $errors['item_id'][] = 'Item ini belum terdaftar di katalog Utensil/Project.';
+                $errors['item_id'][] = 'Item ini belum terdaftar di katalog Utensil/Project departemen Anda.';
             }
         } else {
             if (empty($item['item_name'])) {
                 $errors['item_name'][] = 'Nama barang wajib diisi untuk pengajuan barang baru.';
             }
-            if (empty($item['department_label'])) {
+            if (! $autoLabel && empty($item['department_label'])) {
+                $errors['department_label'][] = 'Akun Anda belum punya departemen, jadi departemen barang baru wajib dipilih (Bar, Kitchen, atau Service).';
+            }
+            if (! $autoLabel && ! empty($item['department_label'])
+                && ! in_array($item['department_label'], ['Bar', 'Kitchen', 'Service'], true)) {
                 $errors['department_label'][] = 'Departemen barang baru wajib dipilih (Bar, Kitchen, atau Service).';
             }
             if (($item['reason_code'] ?? null) !== 'barang_baru') {

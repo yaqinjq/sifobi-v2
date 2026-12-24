@@ -9,6 +9,13 @@ class Unit extends Model
 {
     protected $guarded = [];
 
+    protected function casts(): array
+    {
+        return [
+            'needs_review' => 'boolean',
+        ];
+    }
+
     public function baseItems(): HasMany
     {
         return $this->hasMany(Item::class, 'base_unit_id');

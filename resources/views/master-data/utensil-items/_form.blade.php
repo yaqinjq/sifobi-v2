@@ -76,13 +76,15 @@
                 </div>
                 <div>
                     <label class="sf-label" for="unit_id">Satuan order *</label>
-                    <select id="unit_id" name="unit_id" required class="sf-input text-sm w-full">
+                    <select id="unit_id" name="unit_id" class="sf-input text-sm w-full">
                         <option value="">Pilih satuan</option>
                         @foreach($units as $unit)
                             <option value="{{ $unit->id }}" @selected((string) old('unit_id', $item->base_unit_id) === (string) $unit->id)>{{ $unit->name }} ({{ $unit->code }})</option>
                         @endforeach
                     </select>
-                    <p class="text-[11px] text-gray-400 mt-1">Satu satuan saja, tidak ada konversi.</p>
+                    <input type="text" name="unit_name" maxlength="50" value="{{ old('unit_name') }}"
+                           placeholder="atau tulis satuan baru" class="sf-input text-sm w-full mt-1">
+                    <p class="text-[11px] text-gray-400 mt-1">Satu satuan saja, tidak ada konversi. Satuan tulisan baru otomatis masuk master satuan.</p>
                 </div>
                 <div>
                     <label class="sf-label" for="primary_department_id">Departemen *</label>

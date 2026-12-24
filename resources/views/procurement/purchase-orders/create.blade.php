@@ -107,7 +107,16 @@
                     {{-- Katalog sudah ada --}}
                     <div x-show="!tab.catalogLoading && !tab.catalogEmpty" class="space-y-3">
 
-                        {{-- Filter departemen khusus Utensil/Project --}}
+                        {{-- Departemen utensil otomatis dari PIC/staff: terkunci,
+                             tidak perlu memilih. Pengguna tanpa departemen
+                             tetap memakai filter/pilihan label. --}}
+                        @if($utensilDepartmentLabel)
+                            <div x-show="tab.type === 'UTENSIL_PROJECT'" class="flex items-center gap-2 bg-primary-50 border border-primary-100 rounded-xl px-3 py-2">
+                                <span class="text-xs text-gray-500">Departemen Anda</span>
+                                <span class="text-xs font-semibold text-primary-700">{{ $utensilDepartmentLabel }}</span>
+                                <span class="text-[11px] text-gray-400">katalog khusus departemen ini</span>
+                            </div>
+                        @else
                         <div x-show="tab.type === 'UTENSIL_PROJECT'" class="flex gap-1 bg-gray-100 rounded-xl p-1">
                             <template x-for="dept in ['Semua', 'Bar', 'Kitchen', 'Service']" :key="dept">
                                 <button type="button"
@@ -117,6 +126,7 @@
                                         x-text="dept"></button>
                             </template>
                         </div>
+                        @endif
 
                         {{-- Filter bar --}}
                         <div class="relative">
@@ -244,22 +254,34 @@
                 <div x-show="tab.type === 'UTENSIL_PROJECT'" class="mt-3 space-y-3">
                     <div class="rounded-xl border border-gray-100 bg-white px-4 py-3 space-y-2">
                         <p class="text-sm font-semibold text-gray-800">Barang belum ada di katalog?</p>
-                        <p class="text-xs text-gray-500">Ajukan sebagai barang baru. Staff Purchasing Project akan memeriksa dan memberi kode barangnya.</p>
+                        <p class="text-xs text-gray-500">Tetap bisa order dulu. Barang otomatis masuk master belum lengkap untuk outlet ini dan atasan/Purchasing diberi notifikasi untuk melengkapi detailnya.</p>
                         <input type="text" x-model="tab.newItem.name" placeholder="Nama barang *" class="sf-input text-sm w-full" />
                         <input type="text" x-model="tab.newItem.specification" placeholder="Spesifikasi singkat" class="sf-input text-sm w-full" />
                         <div class="grid grid-cols-2 gap-2">
-                            <select x-model="tab.newItem.department_label" class="sf-input text-sm">
-                                <option value="">Departemen *</option>
-                                <option value="Bar">Bar</option>
-                                <option value="Kitchen">Kitchen</option>
-                                <option value="Service">Service</option>
-                            </select>
-                            <select x-model="tab.newItem.unit_id" class="sf-input text-sm">
-                                <option value="">Satuan *</option>
-                                @foreach($units as $unit)
-                                    <option value="{{ $unit->id }}">{{ $unit->name }} ({{ $unit->code }})</option>
-                                @endforeach
-                            </select>
+                            @if($utensilDepartmentLabel)
+                                <div class="sf-input text-sm flex items-center gap-2 bg-gray-50">
+                                    <span class="text-gray-400">Departemen</span>
+                                    <span class="font-semibold text-gray-800">{{ $utensilDepartmentLabel }}</span>
+                                </div>
+                            @else
+                                <select x-model="tab.newItem.department_label" class="sf-input text-sm">
+                                    <option value="">Departemen *</option>
+                                    <option value="Bar">Bar</option>
+                                    <option value="Kitchen">Kitchen</option>
+                                    <option value="Service">Service</option>
+                                </select>
+                            @endif
+                            <div>
+                                <select x-model="tab.newItem.unit_id" class="sf-input text-sm w-full">
+                                    <option value="">Satuan *</option>
+                                    @foreach($units as $unit)
+                                        <option value="{{ $unit->id }}">{{ $unit->name }} ({{ $unit->code }})</option>
+                                    @endforeach
+                                </select>
+                                <input type="text" x-model="tab.newItem.unit_name" maxlength="50"
+                                       placeholder="atau tulis satuan baru"
+                                       class="sf-input text-sm w-full mt-1" />
+                            </div>
                             <input type="number" x-model="tab.newItem.qty" min="0.001" step="0.001" placeholder="Qty order *" class="sf-input text-sm" />
                             <input type="number" x-model="tab.newItem.remaining_stock" min="0" step="0.01" placeholder="Sisa stok (boleh kosong)" class="sf-input text-sm" />
                             <select x-model="tab.newItem.special_category" class="sf-input text-sm col-span-2">
@@ -609,6 +631,7 @@
 function poForm() {
     const typeLabels = @json($typeLabels);
     const units      = @json($units);
+    const utensilDepartmentLabel = @js($utensilDepartmentLabel);
     const today      = '{{ $today }}';
     const reasonLabels = {
         rusak: 'Rusak', kurang: 'Kurang', operasional: 'Operasional',
@@ -643,9 +666,9 @@ function poForm() {
                 catalogFilter:  '',
                 catalogLoading: false,
                 catalogEmpty:   false,
-                departmentFilter: 'Semua',
+                departmentFilter: utensilDepartmentLabel || 'Semua',
                 newItem: {
-                    name: '', specification: '', department_label: '', unit_id: '',
+                    name: '', specification: '', department_label: utensilDepartmentLabel || '', unit_id: '', unit_name: '',
                     qty: '', remaining_stock: '', special_category: '', notes: '',
                 },
             }));
@@ -766,8 +789,10 @@ function poForm() {
 
         addNewItem(tab) {
             const form = tab.newItem;
-            if (!form.name.trim() || !form.department_label || !form.unit_id || !(parseFloat(form.qty) > 0)) {
-                this.submitError = 'Pengajuan barang baru wajib mengisi nama, departemen, satuan, dan qty order.';
+            const departmentLabel = utensilDepartmentLabel || form.department_label;
+            const writtenUnit = String(form.unit_name || '').trim();
+            if (!form.name.trim() || !departmentLabel || (!form.unit_id && !writtenUnit) || !(parseFloat(form.qty) > 0)) {
+                this.submitError = 'Pengajuan barang baru wajib mengisi nama, satuan (pilih atau tulis), dan qty order.';
                 return;
             }
             const unit = units.find(u => String(u.id) === String(form.unit_id));
@@ -776,11 +801,12 @@ function poForm() {
                 item_id: null,
                 name: form.name.trim(),
                 specification: form.specification.trim() || null,
-                department_label: form.department_label,
+                department_label: departmentLabel,
                 special_category: form.special_category || 'barang_baru',
                 photo_url: null,
-                unit_id: parseInt(form.unit_id),
-                unit_code: unit?.code ?? '',
+                unit_id: form.unit_id ? parseInt(form.unit_id) : null,
+                unit_name: form.unit_id ? null : writtenUnit,
+                unit_code: unit?.code ?? writtenUnit,
                 qty: form.qty,
                 remaining_stock: form.remaining_stock,
                 reason_code: 'barang_baru',
@@ -788,7 +814,7 @@ function poForm() {
                 last_purchase: null,
             });
             tab.newItem = {
-                name: '', specification: '', department_label: '', unit_id: '',
+                name: '', specification: '', department_label: utensilDepartmentLabel || '', unit_id: '', unit_name: '',
                 qty: '', remaining_stock: '', special_category: '', notes: '',
             };
             this.submitError = '';
@@ -942,6 +968,7 @@ function poForm() {
                     tabsPayload[tab.type] = valid.map(i => ({
                         item_id:     i.item_id,
                         unit_id:     i.unit_id,
+                        unit_name:   i.unit_name || null,
                         qty_ordered: parseFloat(i.qty),
                         remaining_stock: i.remaining_stock === '' || i.remaining_stock === null || i.remaining_stock === undefined
                             ? null : parseFloat(i.remaining_stock),
