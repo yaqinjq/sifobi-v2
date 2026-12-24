@@ -40,7 +40,7 @@ class PoCatalogBrowseController extends Controller
             ->where('item_source', $itemSource)
             ->with(['purchaseUnit', 'baseUnit', 'category'])
             ->orderBy('name')
-            ->get(['id', 'name', 'canonical_sku', 'purchase_unit_id', 'base_unit_id', 'purchase_ratio', 'item_category_id', 'item_source'])
+            ->get(['id', 'name', 'canonical_sku', 'photo', 'purchase_unit_id', 'base_unit_id', 'purchase_ratio', 'item_category_id', 'item_source'])
             ->map(function (Item $item) {
                 // Order-nya pakai purchase_unit (mis. PACK), bukan inventory_unit —
                 // kalau purchase_unit beda dari base_unit (ada data konversi dari
@@ -52,6 +52,7 @@ class PoCatalogBrowseController extends Controller
                     'id'              => $item->id,
                     'name'            => $item->name,
                     'sku'             => $item->canonical_sku,
+                    'photo_url'       => $item->photo_url,
                     'unit_id'         => $item->purchase_unit_id,
                     'unit_code'       => $item->purchaseUnit?->code ?? '',
                     'unit_name'       => $item->purchaseUnit?->name ?? '',

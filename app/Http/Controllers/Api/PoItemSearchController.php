@@ -39,11 +39,12 @@ class PoItemSearchController extends Controller
             ->with('inventoryUnit')
             ->orderBy('name')
             ->limit(25)
-            ->get(['id', 'name', 'canonical_sku', 'inventory_unit_id'])
+            ->get(['id', 'name', 'canonical_sku', 'photo', 'inventory_unit_id'])
             ->map(fn (Item $item) => [
                 'id'        => $item->id,
                 'name'      => $item->name,
                 'sku'       => $item->canonical_sku,
+                'photo_url' => $item->photo_url,
                 'unit_id'   => $item->inventory_unit_id,
                 'unit_code' => $item->inventoryUnit?->code ?? '',
                 'unit_name' => $item->inventoryUnit?->name ?? '',
