@@ -63,8 +63,17 @@ class PoCatalogBrowseController extends Controller
             ->when(
                 $isUtensil,
                 fn ($q) => $q->forUtensilProject()
+                    // Barang master belum lengkap belum tampil sebagai
+                    // katalog normal; tampil sesudah dilengkapi.
+                    ->where(fn ($m) => $m->whereNull('master_status')->orWhere('master_status', '!=', 'INCOMPLETE'))
                     ->where(fn ($b) => $b->whereNull('brand_id')->orWhere('brand_id', $outlet->brand_id))
-                    ->whereHas('outlets', fn ($o) => $o->where('outlets.id', $outlet->id)),
+                    ->whereHas('outlets', fn ($o) => $o->where('outlets.id', $outlet->id))
+                    // Departemen otomatis dari PIC/staff: katalog hanya
+                    // departemen pengguna. Pengguna tanpa departemen
+                    // melihat semua label dan memilih di form barang baru.
+                    ->when($request->user()->department_id, fn ($d) => $d->where(fn ($dep) => $dep
+                        ->where('primary_department_id', $request->user()->department_id)
+                        ->orWhereHas('departments', fn ($x) => $x->where('departments.id', $request->user()->department_id)))),
                 fn ($q) => $q->where('item_source', $itemSource),
             )
             ->with(['purchaseUnit', 'inventoryUnit', 'baseUnit', 'category', 'primaryDepartment', 'departments',

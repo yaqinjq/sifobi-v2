@@ -47,6 +47,14 @@ class UtensilItemRequest extends FormRequest
                 'required',
                 'string',
                 'max:50',
+                // Melengkapi master cepat: kode sementara harus diganti
+                // kode final supaya statusnya bisa menjadi lengkap.
+                function (string $attribute, mixed $value, Closure $fail) use ($item): void {
+                    if ($item?->isMasterIncomplete()
+                        && str_starts_with(strtoupper(trim((string) $value)), 'UT-DRAFT-')) {
+                        $fail('Ganti kode sementara UT-DRAFT- dengan kode barang final untuk melengkapi master ini.');
+                    }
+                },
                 Rule::unique('items', 'canonical_sku')
                     ->where('tenant_id', $tenantId)
                     ->ignore($item?->id),
@@ -61,10 +69,14 @@ class UtensilItemRequest extends FormRequest
                 Rule::exists('brands', 'id')->where('tenant_id', $tenantId)->where('status', 'ACTIVE'),
             ],
             'unit_id' => [
-                'required',
+                'nullable',
+                'required_without:unit_name',
                 'integer',
                 Rule::exists('units', 'id')->where('tenant_id', $tenantId),
             ],
+            // Satuan belum ada di master boleh ditulis; otomatis masuk
+            // master satuan bertanda perlu diverifikasi.
+            'unit_name' => ['nullable', 'required_without:unit_id', 'string', 'max:50'],
             'primary_department_id' => [
                 'required',
                 'integer',
@@ -148,6 +160,8 @@ class UtensilItemRequest extends FormRequest
             'track_stock' => false,
             'track_expiry' => false,
             'is_active' => $this->boolean('is_active'),
+            // Master yang disimpan lewat form ini detailnya lengkap.
+            'master_status' => 'COMPLETE',
         ];
     }
 }

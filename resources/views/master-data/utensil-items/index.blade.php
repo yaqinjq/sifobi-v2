@@ -50,6 +50,7 @@
             <option value="">Aktif & nonaktif</option>
             <option value="active" @selected($statusFilter === 'active')>Aktif</option>
             <option value="inactive" @selected($statusFilter === 'inactive')>Nonaktif</option>
+            <option value="incomplete" @selected($statusFilter === 'incomplete')>Belum lengkap</option>
         </select>
         <button type="submit" class="sf-btn-primary text-sm px-4 py-2">Filter</button>
     </form>
@@ -82,6 +83,9 @@
                                 <div class="min-w-0">
                                     <a href="{{ route('master-data.utensil-items.show', $item) }}" class="font-semibold text-gray-800 hover:text-primary-700">{{ $item->name }}</a>
                                     <p class="text-[11px] text-gray-400">{{ $item->canonical_sku }}{{ $item->specification ? ' · '.$item->specification : '' }}</p>
+                                    @if($item->isMasterIncomplete())
+                                        <span class="text-[10px] font-semibold bg-red-50 text-red-700 px-1.5 py-0.5 rounded-full">Belum lengkap — lengkapi detail</span>
+                                    @endif
                                     @if($item->special_category)
                                         <span class="text-[10px] font-semibold bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded-full">{{ $specialCategories[$item->special_category] ?? $item->special_category }}</span>
                                     @endif

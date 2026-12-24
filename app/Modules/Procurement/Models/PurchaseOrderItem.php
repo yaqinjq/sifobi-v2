@@ -33,6 +33,7 @@ class PurchaseOrderItem extends Model
             'qty_ordered' => 'decimal:6',
             'unit_cost'   => 'decimal:4',
             'remaining_stock' => 'decimal:2',
+            'master_incomplete' => 'boolean',
         ];
     }
 

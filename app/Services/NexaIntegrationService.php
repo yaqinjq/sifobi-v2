@@ -263,7 +263,7 @@ class NexaIntegrationService
             'notes'             => $po->notes,
             'explanation'       => $po->notes,
             'items'             => $po->items->map(function ($line) use ($outletPrices): array {
-                $isNew = empty($line->item_id);
+                $isNew = empty($line->item_id) || (bool) $line->master_incomplete;
                 $reasonLabel = $line->reasonLabel();
                 $reason = trim(implode(' — ', array_filter([
                     $reasonLabel,
@@ -283,6 +283,7 @@ class NexaIntegrationService
                         ? $line->special_category
                         : ($isNew ? 'barang_baru' : null),
                     'is_new_item'      => $isNew,
+                    'master_incomplete' => (bool) $line->master_incomplete,
                     'remaining_stock'  => $line->remaining_stock !== null ? (float) $line->remaining_stock : null,
                     'qty'              => (float) $line->qty_ordered,
                     'unit'             => $line->unit_name_snapshot ?? $line->unit?->code ?? $line->unit?->name,

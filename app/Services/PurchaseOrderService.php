@@ -25,7 +25,13 @@ class PurchaseOrderService
         private readonly OciaIntegrationService $ocia = new OciaIntegrationService(),
         private readonly NexaIntegrationService $nexa = new NexaIntegrationService(),
         private readonly NotificationRecipientResolver $recipients = new NotificationRecipientResolver(),
+        private readonly UtensilQuickMasterService $quickMaster = new UtensilQuickMasterService(),
     ) {}
+
+    /** @var array<int, array{tenant_id: int, department_id: ?int, outlet_id: ?int, requester: User, messages: array<int, array{title: string, body: string, url: string}>}> */
+    private array $pendingQuickNotifications = [];
+
+    private bool $deferQuickNotifications = false;
 
     /**
      * Create multiple POs in one batch (one per active PO type tab that has items).
@@ -37,7 +43,18 @@ class PurchaseOrderService
     {
         // Satu batch satu transaksi: bila satu tab/item gagal validasi di
         // service, tidak ada PO setengah jadi yang tertinggal.
-        return DB::transaction(fn (): array => $this->createBatchInTransaction($data, $userId));
+        $this->deferQuickNotifications = true;
+        try {
+            $pos = DB::transaction(fn (): array => $this->createBatchInTransaction($data, $userId));
+        } finally {
+            $this->deferQuickNotifications = false;
+        }
+
+        // Notifikasi master belum lengkap sesudah order benar-benar
+        // tersimpan; kegagalannya tidak menggagalkan order.
+        $this->flushQuickNotifications();
+
+        return $pos;
     }
 
     private function createBatchInTransaction(array $data, int $userId): array
@@ -129,18 +146,80 @@ class PurchaseOrderService
                 ->with(['primaryDepartment', 'departments'])
                 ->find((int) $data['item_id'])
             : null;
-        $unit = Unit::query()->where('tenant_id', $tenantId)->find((int) $data['unit_id']);
 
-        $departmentId = $data['department_id'] ?? $item?->primary_department_id;
-        $departmentLabel = $data['department_label'] ?? $item?->department_label;
+        // Departemen utensil otomatis dari PIC/staff yang order (header PO
+        // sudah diisi dari departemen pengguna). Kiriman label departemen
+        // lain ditolak; pengguna tanpa departemen tetap memilih label.
+        $user ??= User::query()->where('tenant_id', $tenantId)->find($po->requested_by);
+        $poDepartment = $isUtensil && $po->department_id
+            ? Department::query()->where('tenant_id', $tenantId)->find($po->department_id)
+            : null;
+        if ($isUtensil && $poDepartment && ! empty($data['department_label'])
+            && strcasecmp(trim((string) $data['department_label']), (string) $this->quickMaster->departmentLabel($poDepartment)) !== 0) {
+            throw ValidationException::withMessages([
+                'department_label' => 'Departemen order Utensil/Project mengikuti departemen akun Anda ('.$this->quickMaster->departmentLabel($poDepartment).'), tidak bisa diganti.',
+            ]);
+        }
+        if ($isUtensil && $poDepartment && $item && $item->primary_department_id
+            && (int) $item->primary_department_id !== (int) $poDepartment->id
+            && ! $item->departments->contains('id', $poDepartment->id)) {
+            throw ValidationException::withMessages([
+                'item_id' => 'Barang ini milik departemen lain, katalog Utensil/Project hanya untuk departemen Anda.',
+            ]);
+        }
+
+        // Satuan tulisan bebas otomatis masuk master satuan.
+        $quickMessages = [];
+        if ($isUtensil && empty($data['unit_id']) && ! empty($data['unit_name']) && $user) {
+            $ensuredUnit = $this->quickMaster->ensureUnit($tenantId, (string) $data['unit_name'], $user);
+            $data['unit_id'] = $ensuredUnit['unit']->id;
+            if ($ensuredUnit['created']) {
+                $quickMessages[] = ['kind' => 'unit', 'name' => $ensuredUnit['unit']->name, 'item' => null];
+            }
+        }
+        $unit = Unit::query()->where('tenant_id', $tenantId)->find((int) ($data['unit_id'] ?? 0));
+
+        $departmentId = $data['department_id'] ?? $poDepartment?->id ?? $item?->primary_department_id;
+        $departmentLabel = $poDepartment
+            ? $this->quickMaster->departmentLabel($poDepartment)
+            : ($data['department_label'] ?? $item?->department_label);
         if ($isUtensil && ! $departmentId && $departmentLabel) {
             $departmentId = Department::query()
                 ->where('tenant_id', $tenantId)
                 ->whereRaw('UPPER(code) = ?', [strtoupper(trim((string) $departmentLabel))])
                 ->value('id');
         }
+        $department = $poDepartment
+            ?: ($departmentId ? Department::query()->where('tenant_id', $tenantId)->find($departmentId) : null);
 
-        return PurchaseOrderItem::query()->create([
+        // Barang belum ada di master: tetap bisa order dulu, otomatis
+        // dibuatkan master belum lengkap untuk brand/outlet pemesan.
+        $masterIncomplete = false;
+        if ($isUtensil && ! $item && ! empty($data['item_name']) && $unit && $user) {
+            $po->loadMissing(['outlet.brand']);
+            if ($po->outlet) {
+                $ensuredItem = $this->quickMaster->ensureItem(
+                    $tenantId,
+                    $po->outlet,
+                    $department,
+                    $unit,
+                    (string) $data['item_name'],
+                    $data['specification'] ?? null,
+                    $data['special_category'] ?? null,
+                    $user,
+                );
+                $item = $ensuredItem['item'];
+                $data['item_id'] = $item->id;
+                if ($ensuredItem['created']) {
+                    $quickMessages[] = ['kind' => 'item', 'name' => $item->name, 'item' => $item];
+                }
+            }
+        }
+        if ($isUtensil && $item) {
+            $masterIncomplete = $item->isMasterIncomplete();
+        }
+
+        $poItem = PurchaseOrderItem::query()->create([
             'tenant_id'         => $tenantId,
             'purchase_order_id' => $po->id,
             'item_id'           => $item?->id,
@@ -160,7 +239,78 @@ class PurchaseOrderService
             'specification_snapshot' => $isUtensil ? ($data['specification'] ?? $item?->specification) : null,
             'photo_snapshot_url' => $isUtensil ? ($item?->photo_url) : null,
             'unit_name_snapshot' => $isUtensil ? ($unit?->code ?? $unit?->name) : null,
+            'master_incomplete' => $isUtensil ? $masterIncomplete : false,
         ]);
+
+        if ($quickMessages !== [] && $user) {
+            $this->queueQuickNotifications($po, $tenantId, $department, $user, $quickMessages);
+            if (! $this->deferQuickNotifications) {
+                $this->flushQuickNotifications();
+            }
+        }
+
+        return $poItem;
+    }
+
+    /**
+     * @param  array<int, array{kind: string, name: string, item: ?Item}>  $quickMessages
+     */
+    private function queueQuickNotifications(
+        PurchaseOrder $po,
+        int $tenantId,
+        ?Department $department,
+        User $requester,
+        array $quickMessages,
+    ): void {
+        $po->loadMissing(['outlet.brand']);
+        $context = trim(implode(' · ', array_filter([
+            $po->outlet?->brand?->name,
+            $po->outlet?->name,
+            $department?->name,
+            'diajukan '.$requester->name,
+            'PO '.$po->po_number,
+        ])));
+
+        $messages = [];
+        foreach ($quickMessages as $quick) {
+            $isItem = $quick['kind'] === 'item';
+            $messages[] = [
+                'title' => $isItem
+                    ? 'Barang utensil baru belum lengkap: '.$quick['name']
+                    : 'Satuan baru perlu diverifikasi: '.$quick['name'],
+                'body' => ($isItem
+                    ? 'Barang ini diorder sebelum ada di master dan dibuatkan master belum lengkap berkode sementara. Mohon lengkapi detailnya di Master Barang Utensil. '
+                    : 'Satuan ini ditulis bebas saat order utensil dan otomatis masuk master satuan. Mohon verifikasi. ')
+                    .$context.'.',
+                'url' => $isItem && $quick['item']
+                    ? route('master-data.utensil-items.edit', $quick['item'])
+                    : route('procurement.purchase-orders.show', $po),
+            ];
+        }
+
+        $this->pendingQuickNotifications[] = [
+            'tenant_id' => $tenantId,
+            'department_id' => $department?->id,
+            'outlet_id' => $po->outlet_id ? (int) $po->outlet_id : null,
+            'requester' => $requester,
+            'messages' => $messages,
+        ];
+    }
+
+    private function flushQuickNotifications(): void
+    {
+        $pending = $this->pendingQuickNotifications;
+        $this->pendingQuickNotifications = [];
+
+        foreach ($pending as $entry) {
+            $this->quickMaster->notifyMasterManagers(
+                $entry['tenant_id'],
+                $entry['department_id'],
+                $entry['outlet_id'],
+                $entry['requester'],
+                $entry['messages'],
+            );
+        }
     }
 
     public function removeItem(PurchaseOrder $po, PurchaseOrderItem $item, ?User $user = null): void

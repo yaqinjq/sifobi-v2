@@ -13,6 +13,7 @@ use App\Modules\Inventory\Models\ItemJenis;
 use App\Modules\Inventory\Models\Unit;
 use App\Modules\Inventory\Models\UtensilItemOutletPrice;
 use App\Modules\Inventory\Models\UtensilItemPriceHistory;
+use App\Services\UtensilQuickMasterService;
 use App\Support\Decimal;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -70,7 +71,9 @@ class UtensilItemController extends Controller
         if ($specialFilter !== '') {
             $query->where('special_category', $specialFilter);
         }
-        if ($statusFilter !== '') {
+        if ($statusFilter === 'incomplete') {
+            $query->where('master_status', 'INCOMPLETE');
+        } elseif ($statusFilter !== '') {
             $query->where('is_active', $statusFilter === 'active');
         }
 
@@ -98,6 +101,8 @@ class UtensilItemController extends Controller
 
     public function store(UtensilItemRequest $request): RedirectResponse
     {
+        $this->resolveWrittenUnit($request);
+
         $item = DB::transaction(function () use ($request): Item {
             $data = $request->payload();
             $tenantId = (int) $request->user()->tenant_id;
@@ -154,6 +159,8 @@ class UtensilItemController extends Controller
     public function update(UtensilItemRequest $request, Item $item): RedirectResponse
     {
         $this->authorizeUtensil($request, $item);
+        $this->resolveWrittenUnit($request);
+        $wasIncomplete = $item->isMasterIncomplete();
 
         DB::transaction(function () use ($request, $item): void {
             $data = $request->payload();
@@ -163,6 +170,10 @@ class UtensilItemController extends Controller
                 $data['photo'] = $request->file('photo')->store("tenants/{$tenantId}/items", 'public');
             }
 
+            if ($wasIncomplete) {
+                $data['master_completed_by'] = $request->user()->id;
+                $data['master_completed_at'] = now();
+            }
             $item->update($data);
             $this->syncOutlets($item, $request, $tenantId);
             $item->departments()->sync([$item->primary_department_id]);
@@ -170,7 +181,9 @@ class UtensilItemController extends Controller
 
         return redirect()
             ->route('master-data.utensil-items.show', $item)
-            ->with('success', 'Barang utensil berhasil diperbarui.');
+            ->with('success', $wasIncomplete
+                ? 'Master barang utensil berhasil dilengkapi dan sekarang tampil normal di katalog.'
+                : 'Barang utensil berhasil diperbarui.');
     }
 
     public function destroy(Request $request, Item $item): RedirectResponse
@@ -317,6 +330,19 @@ class UtensilItemController extends Controller
         }
 
         $item->outlets()->sync($pivot);
+    }
+
+    /** Satuan tulisan bebas di form master otomatis masuk master satuan. */
+    private function resolveWrittenUnit(UtensilItemRequest $request): void
+    {
+        if (! $request->filled('unit_id') && $request->filled('unit_name')) {
+            $ensured = app(UtensilQuickMasterService::class)->ensureUnit(
+                (int) $request->user()->tenant_id,
+                (string) $request->input('unit_name'),
+                $request->user(),
+            );
+            $request->merge(['unit_id' => $ensured['unit']->id]);
+        }
     }
 
     private function tenantId(Request $request): int

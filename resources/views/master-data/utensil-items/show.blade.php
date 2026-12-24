@@ -48,7 +48,7 @@
             <dl class="grid grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3 text-sm flex-1">
                 <div><dt class="text-xs text-gray-400">Kode</dt><dd class="font-semibold text-gray-800">{{ $item->canonical_sku }}</dd></div>
                 <div><dt class="text-xs text-gray-400">Brand pemilik</dt><dd class="font-semibold text-gray-800">{{ $item->brand?->name ?? '—' }}</dd></div>
-                <div><dt class="text-xs text-gray-400">Status</dt><dd class="font-semibold text-gray-800">{{ $item->is_active ? 'Aktif' : 'Nonaktif' }}</dd></div>
+                <div><dt class="text-xs text-gray-400">Status</dt><dd class="font-semibold text-gray-800">{{ $item->is_active ? 'Aktif' : 'Nonaktif' }}{{ $item->isMasterIncomplete() ? ' · Master belum lengkap' : '' }}</dd></div>
                 <div><dt class="text-xs text-gray-400">Departemen</dt><dd class="font-semibold text-gray-800">{{ $item->department_label ?? $item->primaryDepartment?->name ?? '—' }}</dd></div>
                 <div><dt class="text-xs text-gray-400">Satuan order</dt><dd class="font-semibold text-gray-800">{{ $item->baseUnit?->name }} ({{ $item->baseUnit?->code }})</dd></div>
                 <div><dt class="text-xs text-gray-400">Kategori khusus</dt><dd class="font-semibold text-gray-800">{{ $item->special_category ? ($specialCategories[$item->special_category] ?? $item->special_category) : '—' }}</dd></div>
