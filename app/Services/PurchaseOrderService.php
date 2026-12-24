@@ -3,6 +3,10 @@
 namespace App\Services;
 
 use App\Models\User;
+use App\Modules\Core\Models\Department;
+use App\Modules\Core\Models\Outlet;
+use App\Modules\Inventory\Models\Item;
+use App\Modules\Inventory\Models\Unit;
 use App\Modules\Procurement\Models\PurchaseOrder;
 use App\Modules\Procurement\Models\PurchaseOrderApprovalEvent;
 use App\Modules\Procurement\Models\PurchaseOrderItem;
@@ -29,6 +33,13 @@ class PurchaseOrderService
      * @return PurchaseOrder[]
      */
     public function createBatch(array $data, int $userId): array
+    {
+        // Satu batch satu transaksi: bila satu tab/item gagal validasi di
+        // service, tidak ada PO setengah jadi yang tertinggal.
+        return DB::transaction(fn (): array => $this->createBatchInTransaction($data, $userId));
+    }
+
+    private function createBatchInTransaction(array $data, int $userId): array
     {
         $pos = [];
         $neededAt = Carbon::parse($data['needed_at']);
@@ -74,6 +85,14 @@ class PurchaseOrderService
 
             $poNumber = $this->generatePoNumber($tenantId, $data['po_type']);
 
+            // Snapshot identitas brand/outlet/legal entity saat order dibuat,
+            // supaya kop dan pemetaan ke NEXA nanti tidak berubah walau
+            // master outlet diubah setelah order terbit.
+            $outlet = Outlet::query()
+                ->where('tenant_id', $tenantId)
+                ->with(['brand', 'legalEntity'])
+                ->find($data['outlet_id']);
+
             $po = PurchaseOrder::query()->create([
                 'tenant_id'         => $tenantId,
                 'outlet_id'         => $data['outlet_id'],
@@ -86,6 +105,11 @@ class PurchaseOrderService
                 'notes'             => $data['notes'] ?? null,
                 'requested_by'      => $userId,
                 'supplier_id'       => $data['supplier_id'] ?? null,
+                'brand_id'          => $outlet?->brand_id,
+                'legal_entity_id'   => $outlet?->legal_entity_id,
+                'brand_name_snapshot' => $outlet?->brand?->name,
+                'outlet_code_snapshot' => $outlet?->code,
+                'legal_entity_name_snapshot' => $outlet?->legalEntity?->name,
             ]);
 
             return $po;
@@ -98,14 +122,43 @@ class PurchaseOrderService
             throw ValidationException::withMessages(['status' => 'Anda tidak berwenang menambah item pada PO ini di status saat ini.']);
         }
 
+        $isUtensil = $po->po_type === PurchaseOrder::TYPE_UTENSIL_PROJECT;
+        $item = ! empty($data['item_id'])
+            ? Item::query()->where('tenant_id', $tenantId)
+                ->with(['primaryDepartment', 'departments'])
+                ->find((int) $data['item_id'])
+            : null;
+        $unit = Unit::query()->where('tenant_id', $tenantId)->find((int) $data['unit_id']);
+
+        $departmentId = $data['department_id'] ?? $item?->primary_department_id;
+        $departmentLabel = $data['department_label'] ?? $item?->department_label;
+        if ($isUtensil && ! $departmentId && $departmentLabel) {
+            $departmentId = Department::query()
+                ->where('tenant_id', $tenantId)
+                ->whereRaw('UPPER(code) = ?', [strtoupper(trim((string) $departmentLabel))])
+                ->value('id');
+        }
+
         return PurchaseOrderItem::query()->create([
             'tenant_id'         => $tenantId,
             'purchase_order_id' => $po->id,
-            'item_id'           => $data['item_id'],
+            'item_id'           => $item?->id,
             'unit_id'           => $data['unit_id'],
             'qty_ordered'       => $data['qty_ordered'],
             'unit_cost'         => $data['unit_cost'] ?? null,
             'notes'             => $data['notes'] ?? null,
+            'remaining_stock'   => $isUtensil ? ($data['remaining_stock'] ?? null) : null,
+            'reason_code'       => $isUtensil ? ($data['reason_code'] ?? null) : null,
+            'special_category'  => $isUtensil
+                ? ($data['special_category'] ?? $item?->special_category ?? (empty($data['item_id']) ? 'barang_baru' : null))
+                : null,
+            'department_id'     => $isUtensil ? $departmentId : null,
+            'department_label_snapshot' => $isUtensil ? $departmentLabel : null,
+            'item_code_snapshot' => $isUtensil ? ($item?->canonical_sku) : null,
+            'item_name_snapshot' => $isUtensil ? ($data['item_name'] ?? $item?->name) : null,
+            'specification_snapshot' => $isUtensil ? ($data['specification'] ?? $item?->specification) : null,
+            'photo_snapshot_url' => $isUtensil ? ($item?->photo_url) : null,
+            'unit_name_snapshot' => $isUtensil ? ($unit?->code ?? $unit?->name) : null,
         ]);
     }
 
@@ -381,6 +434,7 @@ class PurchaseOrderService
             PurchaseOrder::TYPE_OCIA_ROASTERY   => 'OC',
             PurchaseOrder::TYPE_CENTRAL_KITCHEN  => 'CK',
             PurchaseOrder::TYPE_DRYGOOD          => 'DG',
+            PurchaseOrder::TYPE_UTENSIL_PROJECT  => 'UP',
             default                              => 'PO',
         };
 

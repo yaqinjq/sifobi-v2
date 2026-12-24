@@ -1,3 +1,4 @@
+successfully downloaded text file (SHA: 6d248a71ec0a58df8186202c6c0d291e07b26e98)
 @extends('layouts.app')
 
 @section('title', 'PO Berhasil Dibuat')
@@ -58,12 +59,19 @@
                 @foreach($po->items as $item)
                     <div class="flex items-center gap-3 px-4 py-2.5">
                         <div class="flex-1 min-w-0">
-                            <p class="text-sm font-medium text-gray-800 truncate">{{ $item->item?->name ?? '—' }}</p>
+                            <p class="text-sm font-medium text-gray-800 truncate">{{ $item->displayName() }}</p>
                         </div>
                         <span class="text-sm text-gray-600 shrink-0 font-semibold">
                             {{ rtrim(rtrim((string)$item->qty_ordered, '0'), '.') }}
                             {{ $item->unit?->code ?? '' }}
                         </span>
+                        @if($po->po_type === \App\Modules\Procurement\Models\PurchaseOrder::TYPE_UTENSIL_PROJECT)
+                            <span class="block text-[11px] text-gray-500">
+                                {{ $item->department_label_snapshot ?? $item->department?->name ?? '' }}
+                                @if($item->remaining_stock !== null) &middot; Sisa {{ rtrim(rtrim((string) $item->remaining_stock, '0'), '.') }} @endif
+                                @if($item->reasonLabel()) &middot; {{ $item->reasonLabel() }} @endif
+                            </span>
+                        @endif
                     </div>
                 @endforeach
             </div>
@@ -103,7 +111,7 @@
                     $waText .= "*PO " . $po->typeLabel() . ":* " . $po->po_number . "\n";
                     foreach ($po->items as $idx => $item) {
                         $qty = rtrim(rtrim((string)$item->qty_ordered, '0'), '.');
-                        $waText .= ($idx + 1) . ". " . ($item->item?->name ?? '—') . " — " . $qty . " " . ($item->unit?->code ?? '') . "\n";
+                        $waText .= ($idx + 1) . ". " . $item->displayName() . " — " . $qty . " " . ($item->unit?->code ?? '') . "\n";
                     }
                     $waText .= "\n";
                 }
@@ -115,7 +123,7 @@
                       onclick="this.select()">{{ $waText }}</textarea>
 
             <button type="button"
-                    @click="
+                    x-on:click="
                         navigator.clipboard.writeText(document.getElementById('wa-text').value)
                             .then(() => { copied = true; setTimeout(() => copied = false, 2500); });
                     "

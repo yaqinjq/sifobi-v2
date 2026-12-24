@@ -330,6 +330,9 @@ Route::middleware(['auth', \App\Http\Middleware\SetPermissionsTeam::class])->gro
     Route::get('api/items/po-catalog', \App\Http\Controllers\Api\PoCatalogBrowseController::class)
         ->name('api.items.po-catalog');
 
+    Route::get('api/items/last-purchase', \App\Http\Controllers\Api\PoLastPurchaseController::class)
+        ->name('api.items.last-purchase');
+
     // Path diawali 'api/' SENGAJA (meski didaftar di web.php, bukan api.php)
     // -- bootstrap/app.php::shouldRenderJsonWhen() cuma balas JSON otomatis
     // utk exception (mis. ValidationException) kalau path cocok 'api/*',

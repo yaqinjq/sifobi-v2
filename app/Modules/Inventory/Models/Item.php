@@ -45,6 +45,7 @@ class Item extends Model
         'is_active',
         'po_destinations',
         'item_source',
+        'special_category',
     ];
 
     /**
@@ -67,6 +68,49 @@ class Item extends Model
     public function getPhotoUrlAttribute(): ?string
     {
         return $this->photo ? asset('storage/'.$this->photo) : null;
+    }
+
+    /**
+     * Katalog Utensil/Project hanya berisi barang yang memang ditandai untuk
+     * tab ini (hasil sinkronisasi NEXA nanti memberi tanda ini). Barang lama
+     * dengan po_destinations null TIDAK ikut masuk, supaya katalog utensil
+     * tidak tercampur seluruh master bahan dan tampil kosong rapi sebelum
+     * katalog NEXA tersinkron.
+     */
+    public function scopeForUtensilProject(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        return $query->where(function ($q) {
+            $q->whereJsonContains('po_destinations', 'UTENSIL_PROJECT')
+              ->orWhere('item_source', 'NEXA_PP');
+        });
+    }
+
+    public function getSpecificationAttribute(): ?string
+    {
+        $parts = array_filter([
+            trim((string) $this->description),
+            trim((string) $this->keterangan_pembeda),
+        ]);
+
+        return $parts ? implode(' · ', array_unique($parts)) : null;
+    }
+
+    public function getDepartmentLabelAttribute(): ?string
+    {
+        $department = $this->primaryDepartment;
+        if (! $department) {
+            $department = $this->relationLoaded('departments') ? $this->departments->first() : null;
+        }
+        if (! $department) {
+            return null;
+        }
+
+        return match (strtoupper(trim((string) ($department->code ?: $department->name)))) {
+            'BAR' => 'Bar',
+            'KITCHEN' => 'Kitchen',
+            'SERVICE' => 'Service',
+            default => $department->name ?: $department->code,
+        };
     }
 
     public function inventoryUnit(): BelongsTo
