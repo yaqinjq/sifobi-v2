@@ -371,25 +371,17 @@ class ReportController extends Controller
     public function kartuStokRingkasan(Request $request): View
     {
         $tenantId = $this->tenantId($request);
-        $filters = $this->enforceOutletScope($request, $request->validate([
-            'outlet_id' => ['nullable', 'integer', Rule::exists('outlets', 'id')->where('tenant_id', $tenantId)],
-            'date_from' => ['nullable', 'date'],
-            'date_to'   => ['nullable', 'date'],
-            'q'         => ['nullable', 'string', 'max:255'],
-        ]));
-
-        $outlets = $this->kartuStokOutlets($request, $tenantId);
-        $filters['outlet_id'] = $filters['outlet_id'] ?? $outlets->first()?->id;
+        $filters = $this->validateKartuStokFilters($request, $tenantId, withSearch: true);
+        [$filters, $brands, $outlets, $outletIds] = $this->resolveKartuStokScope($request, $tenantId, $filters);
         [$dateFrom, $dateTo] = $this->dateRange($filters);
 
-        $rows = collect();
-
-        if ($filters['outlet_id']) {
-            $rows = $this->kartuStokSummaryQuery($tenantId, (int) $filters['outlet_id'], $dateFrom, $dateTo, $filters['q'] ?? null);
-        }
+        $rows = $outletIds === []
+            ? collect()
+            : $this->kartuStokSummaryQuery($tenantId, $outletIds, $dateFrom, $dateTo, $filters['q'] ?? null);
 
         return view('laporan.kartu-stok-ringkasan', [
             'rows' => $rows,
+            'brands' => $brands,
             'outlets' => $outlets,
             'filters' => $filters,
             'dateFrom' => $dateFrom,
@@ -400,16 +392,13 @@ class ReportController extends Controller
     public function exportKartuStokRingkasan(Request $request): BinaryFileResponse
     {
         $tenantId = $this->tenantId($request);
-        $filters = $this->enforceOutletScope($request, $request->validate([
-            'outlet_id' => ['nullable', 'integer', Rule::exists('outlets', 'id')->where('tenant_id', $tenantId)],
-            'date_from' => ['nullable', 'date'],
-            'date_to'   => ['nullable', 'date'],
-            'q'         => ['nullable', 'string', 'max:255'],
-        ]));
-        $filters['outlet_id'] = $filters['outlet_id'] ?? $this->kartuStokOutlets($request, $tenantId)->first()?->id;
+        $filters = $this->validateKartuStokFilters($request, $tenantId, withSearch: true);
+        [$filters, , , $outletIds] = $this->resolveKartuStokScope($request, $tenantId, $filters);
         [$dateFrom, $dateTo] = $this->dateRange($filters);
 
-        $rows = $this->kartuStokSummaryQuery($tenantId, (int) $filters['outlet_id'], $dateFrom, $dateTo, $filters['q'] ?? null);
+        $rows = $outletIds === []
+            ? collect()
+            : $this->kartuStokSummaryQuery($tenantId, $outletIds, $dateFrom, $dateTo, $filters['q'] ?? null);
 
         return Excel::download(new KartuStokRingkasanExport($rows, $dateFrom, $dateTo), 'KartuStokRingkasan.xlsx');
     }
@@ -527,20 +516,15 @@ class ReportController extends Controller
         $tenantId = $this->tenantId($request);
         abort_unless((int) $item->tenant_id === $tenantId, 403);
 
-        $filters = $this->enforceOutletScope($request, $request->validate([
-            'outlet_id' => ['nullable', 'integer', Rule::exists('outlets', 'id')->where('tenant_id', $tenantId)],
-            'date_from' => ['nullable', 'date'],
-            'date_to'   => ['nullable', 'date'],
-        ]));
-
-        $outlets = $this->kartuStokOutlets($request, $tenantId);
-        $filters['outlet_id'] = $filters['outlet_id'] ?? $outlets->first()?->id;
+        $filters = $this->validateKartuStokFilters($request, $tenantId, withSearch: false);
+        [$filters, $brands, $outlets, $outletIds] = $this->resolveKartuStokScope($request, $tenantId, $filters);
         [$dateFrom, $dateTo] = $this->dateRange($filters);
 
-        $card = $this->kartuStokCard($tenantId, (int) $filters['outlet_id'], $item->id, $dateFrom, $dateTo);
+        $card = $this->kartuStokCard($tenantId, $outletIds, $item->id, $dateFrom, $dateTo);
 
         return view('laporan.kartu-stok-detail', array_merge($card, [
             'item' => $item,
+            'brands' => $brands,
             'outlets' => $outlets,
             'filters' => $filters,
             'dateFrom' => $dateFrom,
@@ -553,15 +537,11 @@ class ReportController extends Controller
         $tenantId = $this->tenantId($request);
         abort_unless((int) $item->tenant_id === $tenantId, 403);
 
-        $filters = $this->enforceOutletScope($request, $request->validate([
-            'outlet_id' => ['nullable', 'integer', Rule::exists('outlets', 'id')->where('tenant_id', $tenantId)],
-            'date_from' => ['nullable', 'date'],
-            'date_to'   => ['nullable', 'date'],
-        ]));
-        $filters['outlet_id'] = $filters['outlet_id'] ?? $this->kartuStokOutlets($request, $tenantId)->first()?->id;
+        $filters = $this->validateKartuStokFilters($request, $tenantId, withSearch: false);
+        [$filters, , , $outletIds] = $this->resolveKartuStokScope($request, $tenantId, $filters);
         [$dateFrom, $dateTo] = $this->dateRange($filters);
 
-        $card = $this->kartuStokCard($tenantId, (int) $filters['outlet_id'], $item->id, $dateFrom, $dateTo);
+        $card = $this->kartuStokCard($tenantId, $outletIds, $item->id, $dateFrom, $dateTo);
 
         return Excel::download(new KartuStokDetailExport($item, $card, $dateFrom, $dateTo), 'KartuStok-'.$item->canonical_sku.'.xlsx');
     }
@@ -846,17 +826,24 @@ class ReportController extends Controller
     }
 
     /**
+     * Agregat per item dari SATU ATAU BANYAK outlet sekaligus: memilih
+     * brand tanpa memilih outlet berarti $outletIds berisi seluruh
+     * outlet brand itu yang boleh diakses user, dan saldo/masuk/keluar/
+     * spoil/grid harian adalah gabungan semuanya (bukan outlet pertama
+     * saja dan bukan kosong).
+     *
+     * @param  list<int>  $outletIds
      * @return \Illuminate\Support\Collection<int, object>
      */
-    private function kartuStokSummaryQuery(int $tenantId, int $outletId, Carbon $dateFrom, Carbon $dateTo, ?string $search): \Illuminate\Support\Collection
+    private function kartuStokSummaryQuery(int $tenantId, array $outletIds, Carbon $dateFrom, Carbon $dateTo, ?string $search): \Illuminate\Support\Collection
     {
         $rows = DB::table('items as i')
             ->leftJoin('units as u', 'u.id', '=', 'i.inventory_unit_id')
             ->leftJoin('item_categories as ic', 'ic.id', '=', 'i.item_category_id')
-            ->leftJoin('stock_mutations as sm', function ($join) use ($tenantId, $outletId): void {
+            ->leftJoin('stock_mutations as sm', function ($join) use ($tenantId, $outletIds): void {
                 $join->on('sm.item_id', '=', 'i.id')
                     ->where('sm.tenant_id', $tenantId)
-                    ->where('sm.outlet_id', $outletId);
+                    ->whereIn('sm.outlet_id', $outletIds);
             })
             ->where('i.tenant_id', $tenantId)
             ->where('i.is_active', true)
@@ -897,7 +884,7 @@ class ReportController extends Controller
         // lama terbukti benar, tidak ikut berubah.
         $dailyByItem = DB::table('stock_mutations as sm')
             ->where('sm.tenant_id', $tenantId)
-            ->where('sm.outlet_id', $outletId)
+            ->whereIn('sm.outlet_id', $outletIds)
             ->whereIn('sm.item_id', $rows->pluck('item_id')->all())
             ->whereBetween('sm.performed_at', [$dateFrom, $dateTo])
             ->selectRaw('
@@ -948,25 +935,31 @@ class ReportController extends Controller
     }
 
     /**
+     * Kartu 1 item dari satu atau banyak outlet (gabungan satu brand
+     * bila brand dipilih tanpa outlet); tiap mutasi membawa nama
+     * outletnya supaya asal datanya tetap jelas.
+     *
+     * @param  list<int>  $outletIds
      * @return array{saldo_awal: string, saldo_akhir: string, mutations: \Illuminate\Support\Collection<int, object>}
      */
-    private function kartuStokCard(int $tenantId, int $outletId, int $itemId, Carbon $dateFrom, Carbon $dateTo): array
+    private function kartuStokCard(int $tenantId, array $outletIds, int $itemId, Carbon $dateFrom, Carbon $dateTo): array
     {
         $saldoAwal = (string) (DB::table('stock_mutations')
             ->where('tenant_id', $tenantId)
-            ->where('outlet_id', $outletId)
+            ->whereIn('outlet_id', $outletIds)
             ->where('item_id', $itemId)
             ->where('performed_at', '<', $dateFrom)
             ->sum('qty_change') ?: '0.000000');
 
         $mutations = DB::table('stock_mutations as sm')
+            ->leftJoin('outlets as o', 'o.id', '=', 'sm.outlet_id')
             ->where('sm.tenant_id', $tenantId)
-            ->where('sm.outlet_id', $outletId)
+            ->whereIn('sm.outlet_id', $outletIds)
             ->where('sm.item_id', $itemId)
             ->whereBetween('sm.performed_at', [$dateFrom, $dateTo])
             ->orderBy('sm.performed_at')
             ->orderBy('sm.id')
-            ->select(['sm.performed_at', 'sm.mutation_type', 'sm.stock_target', 'sm.qty_change', 'sm.reference_type', 'sm.reference_id', 'sm.notes'])
+            ->select(['sm.performed_at', 'sm.mutation_type', 'sm.stock_target', 'sm.qty_change', 'sm.reference_type', 'sm.reference_id', 'sm.notes', 'o.name as outlet_name'])
             ->get();
 
         $running = $saldoAwal;
@@ -1009,16 +1002,91 @@ class ReportController extends Controller
             ->get();
     }
 
+
     /**
-     * Khusus Kartu Stok (Ringkasan & Detail) -- beda dari outlets() biasa,
+     * @return array<string, mixed>
+     */
+    private function validateKartuStokFilters(Request $request, int $tenantId, bool $withSearch): array
+    {
+        $rules = [
+            'brand_id'  => ['nullable', 'integer', Rule::exists('brands', 'id')->where('tenant_id', $tenantId)],
+            'outlet_id' => ['nullable', 'integer', Rule::exists('outlets', 'id')->where('tenant_id', $tenantId)],
+            'date_from' => ['nullable', 'date'],
+            'date_to'   => ['nullable', 'date'],
+        ];
+
+        if ($withSearch) {
+            $rules['q'] = ['nullable', 'string', 'max:255'];
+        }
+
+        return $request->validate($rules);
+    }
+
+    /**
+     * Resolusi filter Brand + Outlet Kartu Stok (ringkasan, detail, dan
+     * kedua export-nya memakai resolusi yang sama persis):
+     *
+     * - Brand saja, tanpa outlet: gabungan SELURUH outlet brand itu
+     *   yang boleh diakses user -- bukan kosong, bukan outlet pertama.
+     * - Brand + outlet di dalam brand itu: outlet itu saja.
+     * - Brand + outlet di luar brand itu: outlet direset (dropdown
+     *   kembali ke "Semua outlet") dan datanya gabungan brand terpilih,
+     *   tidak diam-diam menampilkan outlet yang salah.
+     * - Tanpa brand dan tanpa outlet: perilaku lama, outlet pertama
+     *   yang boleh diakses user.
+     * - Brand di luar akses user (tidak ada outlet miliknya di brand
+     *   itu) diabaikan aman: filter brand direset, data tidak bocor.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array{0: array<string, mixed>, 1: \Illuminate\Support\Collection<int, object>, 2: \Illuminate\Database\Eloquent\Collection<int, Outlet>, 3: list<int>}
+     */
+    private function resolveKartuStokScope(Request $request, int $tenantId, array $filters): array
+    {
+        $accessibleOutlets = $this->kartuStokOutlets($request, $tenantId);
+
+        $brands = DB::table('brands')
+            ->where('tenant_id', $tenantId)
+            ->where('status', 'ACTIVE')
+            ->whereIn('id', $accessibleOutlets->pluck('brand_id')->filter()->unique()->all())
+            ->orderBy('name')
+            ->get(['id', 'name']);
+
+        $brandId = isset($filters['brand_id']) ? (int) $filters['brand_id'] : null;
+
+        if ($brandId !== null && ! $brands->contains('id', $brandId)) {
+            $brandId = null;
+            unset($filters['brand_id']);
+        }
+
+        $outlets = $brandId === null
+            ? $accessibleOutlets
+            : $accessibleOutlets->where('brand_id', $brandId)->values();
+
+        $requestedOutletId = isset($filters['outlet_id']) ? (int) $filters['outlet_id'] : null;
+
+        if ($requestedOutletId !== null && $outlets->contains('id', $requestedOutletId)) {
+            $filters['outlet_id'] = $requestedOutletId;
+            $outletIds = [$requestedOutletId];
+        } elseif ($brandId !== null) {
+            // Brand tanpa outlet (atau outlet kiriman di luar brand):
+            // gabungan seluruh outlet brand ini.
+            $filters['outlet_id'] = null;
+            $outletIds = $outlets->pluck('id')->map(fn ($id): int => (int) $id)->all();
+        } else {
+            $filters['outlet_id'] = $outlets->first()?->id;
+            $outletIds = $filters['outlet_id'] ? [(int) $filters['outlet_id']] : [];
+        }
+
+        return [$filters, $brands, $outlets, $outletIds];
+    }
+
      * method ini dipakai sebagai SUMBER fallback outlet_id default (bukan
      * cuma isi dropdown), jadi HARUS dibatasi ke outlet milik user kalau
      * dia bukan view_all_reports -- kalau tidak, user multi-outlet bisa
      * jatuh ke outlet TENANT PERTAMA (bukan miliknya) saat belum pilih
-     * outlet_id eksplisit. Kartu Stok sengaja tetap "pilih 1 outlet"
-     * (bukan union/gabungan seperti Mutasi/Penerimaan/Stok Menipis) --
-     * datanya per-outlet (saldo awal/akhir dihitung per outlet), union
-     * butuh desain agregasi terpisah yang tidak dikerjakan di sini.
+     * outlet_id eksplisit. Daftar ini juga sumber brand yang boleh
+     * dipilih di filter Kartu Stok dan batas gabungan outlet satu
+     * brand (lihat resolveKartuStokScope()).
      */
     private function kartuStokOutlets(Request $request, int $tenantId): \Illuminate\Database\Eloquent\Collection
     {

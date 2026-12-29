@@ -216,3 +216,176 @@ test('export Excel Kartu Stok Ringkasan menampilkan rincian IN/OUT/SPOIL/BAL per
     expect((float) $sheet->getCell('L'.$targetRow)->getValue())->toBe(-10.0); // SPOIL H-1
     expect((float) $sheet->getCell('M'.$targetRow)->getValue())->toBe(90.0); // BAL H-1
 });
+
+/**
+ * Fixture filter brand: outlet 1 (brand MyKopio) + outlet baru brand
+ * yang sama + outlet 2 (brand Quali), masing-masing menerima item yang
+ * sama dengan qty berbeda jauh supaya asal agregatnya tidak ambigu.
+ *
+ * @return array{brandId: int, otherBrandId: int, sameBrandOutlet: Outlet, otherBrandOutlet: Outlet}
+ */
+function kartuStokBrandFixture(object $test): array
+{
+    $sameBrandOutlet = Outlet::query()->create([
+        'tenant_id'       => $test->tenant->id,
+        'brand_id'        => $test->outlet->brand_id,
+        'legal_entity_id' => $test->outlet->legal_entity_id,
+        'code'            => 'MKO_OUTLET_1B',
+        'name'            => 'MKO Outlet 1B',
+        'outlet_type'     => 'OUTLET',
+        'timezone'        => 'Asia/Jakarta',
+        'status'          => 'ACTIVE',
+    ]);
+
+    $otherBrandOutlet = Outlet::query()->where('tenant_id', $test->tenant->id)->where('code', 'MKO_OUTLET_2')->firstOrFail();
+
+    $ledger = app(StockLedgerService::class);
+    foreach ([[$test->outlet, 100], [$sameBrandOutlet, 50], [$otherBrandOutlet, 1000]] as [$outlet, $qty]) {
+        $ledger->receiveGoods([
+            'tenant_id'    => $test->tenant->id,
+            'outlet_id'    => $outlet->id,
+            'item_id'      => $test->item->id,
+            'unit_id'      => $test->item->inventory_unit_id,
+            'qty'          => $qty,
+            'performed_at' => now()->subDays(5),
+        ]);
+    }
+
+    // User ringkasan di beforeEach terikat 1 outlet; untuk skenario
+    // gabungan satu brand ia perlu izin melihat semua laporan.
+    $test->user->givePermissionTo('view_all_reports');
+
+    return [
+        'brandId'          => (int) $test->outlet->brand_id,
+        'otherBrandId'     => (int) $otherBrandOutlet->brand_id,
+        'sameBrandOutlet'  => $sameBrandOutlet,
+        'otherBrandOutlet' => $otherBrandOutlet,
+    ];
+}
+
+test('filter brand saja tanpa outlet menggabungkan kartu stok seluruh outlet brand itu', function (): void {
+    $fixture = kartuStokBrandFixture($this);
+
+    $response = $this->actingAs($this->user)->get(route('laporan.kartu-stok', [
+        'brand_id'  => $fixture['brandId'],
+        'date_from' => now()->subDays(2)->toDateString(),
+        'date_to'   => now()->toDateString(),
+    ]));
+
+    $response->assertOk();
+    $response->assertSee('Semua Brand');
+    $response->assertSee('Semua outlet');
+
+    // Outlet tidak dipilih: dropdown outlet hanya berisi outlet brand
+    // terpilih, dan datanya gabungan 100 + 50, tanpa 1000 brand lain.
+    expect($response->viewData('filters')['outlet_id'])->toBeNull()
+        ->and($response->viewData('outlets')->pluck('id')->all())
+            ->toContain($this->outlet->id, $fixture['sameBrandOutlet']->id)
+        ->and($response->viewData('outlets')->pluck('id')->all())
+            ->not->toContain($fixture['otherBrandOutlet']->id);
+
+    $row = $response->viewData('rows')->firstWhere('item_id', $this->item->id);
+    expect($row)->not->toBeNull()
+        ->and((float) $row->saldo_awal)->toBe(150.0)
+        ->and((float) $row->saldo_akhir)->toBe(150.0)
+        ->and((int) $row->jumlah_transaksi)->toBe(0);
+
+    // Detail item dengan filter yang sama ikut gabungan satu brand.
+    $detail = $this->actingAs($this->user)->get(route('laporan.kartu-stok.detail', [
+        'item'      => $this->item->id,
+        'brand_id'  => $fixture['brandId'],
+        'date_from' => now()->subDays(6)->toDateString(),
+        'date_to'   => now()->toDateString(),
+    ]));
+    $detail->assertOk();
+    expect((float) $detail->viewData('saldo_akhir'))->toBe(150.0)
+        ->and($detail->viewData('mutations'))->toHaveCount(2)
+        ->and($detail->viewData('mutations')->pluck('outlet_name')->all())
+            ->toContain($this->outlet->name, $fixture['sameBrandOutlet']->name);
+});
+
+test('filter brand plus outlet di dalam brand hanya menampilkan outlet itu, outlet luar brand direset ke gabungan brand', function (): void {
+    $fixture = kartuStokBrandFixture($this);
+
+    $oneOutlet = $this->actingAs($this->user)->get(route('laporan.kartu-stok', [
+        'brand_id'  => $fixture['brandId'],
+        'outlet_id' => $fixture['sameBrandOutlet']->id,
+        'date_from' => now()->subDays(2)->toDateString(),
+        'date_to'   => now()->toDateString(),
+        'q'         => 'Ajinomoto',
+    ]));
+    $oneOutlet->assertOk();
+    $row = $oneOutlet->viewData('rows')->firstWhere('item_id', $this->item->id);
+    expect((float) $row->saldo_akhir)->toBe(50.0);
+
+    $outsideOutlet = $this->actingAs($this->user)->get(route('laporan.kartu-stok', [
+        'brand_id'  => $fixture['brandId'],
+        'outlet_id' => $fixture['otherBrandOutlet']->id,
+        'date_from' => now()->subDays(2)->toDateString(),
+        'date_to'   => now()->toDateString(),
+    ]));
+    $outsideOutlet->assertOk();
+    expect($outsideOutlet->viewData('filters')['outlet_id'])->toBeNull();
+    $row = $outsideOutlet->viewData('rows')->firstWhere('item_id', $this->item->id);
+    expect((float) $row->saldo_akhir)->toBe(150.0);
+});
+
+test('tanpa filter brand perilaku lama tetap outlet pertama, dan brand di luar akses user tidak membocorkan data', function (): void {
+    $fixture = kartuStokBrandFixture($this);
+
+    $noFilter = $this->actingAs($this->user)->get(route('laporan.kartu-stok', [
+        'date_from' => now()->subDays(2)->toDateString(),
+        'date_to'   => now()->toDateString(),
+    ]));
+    $noFilter->assertOk();
+    expect($noFilter->viewData('filters')['outlet_id'])->toBe($this->outlet->id);
+    $row = $noFilter->viewData('rows')->firstWhere('item_id', $this->item->id);
+    expect((float) $row->saldo_akhir)->toBe(100.0);
+
+    // User baru terikat outlet 1 saja (brand MyKopio) meminta brand
+    // Quali: brand direset, yang tampil tetap outletnya sendiri.
+    $restricted = User::factory()->create([
+        'tenant_id' => $this->tenant->id,
+        'outlet_id' => $this->outlet->id,
+        'status'    => 'ACTIVE',
+    ]);
+    $restricted->assignRole('PIC_OUTLET');
+
+    $response = $this->actingAs($restricted)->get(route('laporan.kartu-stok', [
+        'brand_id'  => $fixture['otherBrandId'],
+        'date_from' => now()->subDays(2)->toDateString(),
+        'date_to'   => now()->toDateString(),
+    ]));
+    $response->assertOk();
+    expect($response->viewData('filters')['brand_id'] ?? null)->toBeNull()
+        ->and($response->viewData('filters')['outlet_id'])->toBe($this->outlet->id)
+        ->and($response->viewData('brands')->pluck('id')->all())->not->toContain($fixture['otherBrandId']);
+    $row = $response->viewData('rows')->firstWhere('item_id', $this->item->id);
+    expect((float) $row->saldo_akhir)->toBe(100.0);
+});
+
+test('export Kartu Stok Ringkasan mengikuti filter brand saja sebagai gabungan satu brand', function (): void {
+    $fixture = kartuStokBrandFixture($this);
+
+    $downloadPath = storage_path('framework/testing/kartu-stok-brand-export.xlsx');
+    \Illuminate\Support\Facades\File::ensureDirectoryExists(dirname($downloadPath));
+    $content = $this->actingAs($this->user)->get(route('laporan.kartu-stok.export', [
+        'brand_id'  => $fixture['brandId'],
+        'date_from' => now()->subDays(2)->toDateString(),
+        'date_to'   => now()->toDateString(),
+    ]))->streamedContent();
+    file_put_contents($downloadPath, $content);
+
+    $sheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($downloadPath)->getActiveSheet();
+    $targetRow = null;
+    for ($row = 6; $row <= $sheet->getHighestRow(); $row++) {
+        if ($sheet->getCell('A'.$row)->getValue() === $this->item->canonical_sku) {
+            $targetRow = $row;
+            break;
+        }
+    }
+
+    expect($targetRow)->not->toBeNull()
+        // Kolom E = Saldo Awal gabungan 100 + 50, tanpa brand lain.
+        ->and((float) $sheet->getCell('E'.$targetRow)->getValue())->toBe(150.0);
+});

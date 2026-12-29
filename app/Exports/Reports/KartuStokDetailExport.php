@@ -31,9 +31,10 @@ class KartuStokDetailExport implements FromArray, ShouldAutoSize, WithEvents
             ['Saldo Awal', (float) $this->card['saldo_awal']],
             ['Total Spoil', (float) ($this->card['total_spoil'] ?? 0)],
             [],
-            ['Tanggal', 'Jenis Mutasi', 'Target', 'Masuk', 'Keluar', 'Saldo Berjalan', 'Referensi', 'Catatan'],
+            ['Tanggal', 'Outlet', 'Jenis Mutasi', 'Target', 'Masuk', 'Keluar', 'Saldo Berjalan', 'Referensi', 'Catatan'],
         ], $this->card['mutations']->map(fn ($row): array => [
             Carbon::parse($row->performed_at)->format('Y-m-d H:i'),
+            $row->outlet_name ?? '-',
             $row->mutation_type_label,
             $row->stock_target,
             (float) $row->qty_change > 0 ? (float) $row->qty_change : 0,
@@ -42,7 +43,7 @@ class KartuStokDetailExport implements FromArray, ShouldAutoSize, WithEvents
             $row->reference_type ? class_basename($row->reference_type).' #'.$row->reference_id : '-',
             $row->notes,
         ])->all(), [
-            ['', '', '', '', 'SALDO AKHIR', (float) $this->card['saldo_akhir'], '', ''],
+            ['', '', '', '', '', 'SALDO AKHIR', (float) $this->card['saldo_akhir'], '', ''],
         ]);
     }
 
