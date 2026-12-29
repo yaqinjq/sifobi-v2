@@ -389,3 +389,19 @@ test('export Kartu Stok Ringkasan mengikuti filter brand saja sebagai gabungan s
         // Kolom E = Saldo Awal gabungan 100 + 50, tanpa brand lain.
         ->and((float) $sheet->getCell('E'.$targetRow)->getValue())->toBe(150.0);
 });
+
+test('regresi 500: halaman Kartu Stok ter-render 200 tanpa filter dan dengan filter brand', function (): void {
+    // ParseError docblock terpotong di ReportController (29 Des 2026)
+    // membuat halaman ini 500 sesudah deploy filter brand. Test ini
+    // memastikan controller ter-parse dan halaman ter-render pada
+    // kedua keadaan filter.
+    $this->actingAs($this->user)
+        ->get(route('laporan.kartu-stok'))
+        ->assertOk()
+        ->assertViewHas('brands');
+
+    $this->actingAs($this->user)
+        ->get(route('laporan.kartu-stok', ['brand_id' => $this->outlet->brand_id]))
+        ->assertOk()
+        ->assertViewHas('brands');
+});
