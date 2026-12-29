@@ -5,7 +5,7 @@
 @section('content')
 <x-sf.page-header title="Kartu Stok" subtitle="Saldo awal, masuk, keluar, saldo akhir per item">
     <x-slot:actions>
-        @if($filters['outlet_id'] ?? null)
+        @if(($filters['outlet_id'] ?? null) || ($filters['brand_id'] ?? null))
             <a href="{{ route('laporan.kartu-stok.export', request()->query()) }}" class="sf-btn-secondary min-h-11 px-3 text-xs">Export</a>
         @endif
     </x-slot:actions>
@@ -16,8 +16,18 @@
     class="px-4 py-5 lg:px-6 lg:py-6 max-w-7xl mx-auto w-full space-y-4"
 >
     <div class="bg-white rounded-2xl border border-gray-100 shadow-[var(--shadow-card)] p-4">
-        <form method="GET" action="{{ route('laporan.kartu-stok') }}" class="flex flex-wrap md:flex-nowrap items-center gap-2">
-            <select name="outlet_id" onchange="this.form.submit()" class="sf-input text-base min-h-11 flex-1 min-w-[160px]" required @disabled($outlets->count() <= 1)>
+        <form method="GET" action="{{ route('laporan.kartu-stok') }}" class="flex flex-wrap lg:flex-nowrap items-center gap-2">
+            <select name="brand_id" onchange="this.form.outlet_id.value=''; this.form.submit()" class="sf-input text-base min-h-11 flex-1 min-w-[160px]" aria-label="Brand">
+                <option value="">Semua Brand</option>
+                @foreach($brands as $brand)
+                    <option value="{{ $brand->id }}" @selected((string) ($filters['brand_id'] ?? '') === (string) $brand->id)>{{ $brand->name }}</option>
+                @endforeach
+            </select>
+
+            <select name="outlet_id" onchange="this.form.submit()" class="sf-input text-base min-h-11 flex-1 min-w-[160px]" @required(!($filters['brand_id'] ?? null)) @disabled($outlets->count() <= 1 && !($filters['brand_id'] ?? null)) aria-label="Outlet">
+                @if($filters['brand_id'] ?? null)
+                    <option value="" @selected(!($filters['outlet_id'] ?? null))>Semua outlet</option>
+                @endif
                 @foreach($outlets as $outlet)
                     <option value="{{ $outlet->id }}" @selected((string) ($filters['outlet_id'] ?? '') === (string) $outlet->id)>{{ $outlet->name }}</option>
                 @endforeach
@@ -68,7 +78,7 @@
                 </x-sf.card>
             </a>
         </template>
-        <x-sf.empty-state x-show="filteredRows.length === 0" title="Tidak ada pergerakan" description="Coba ubah pencarian/filter kategori, atau pilih outlet dan rentang tanggal lain." />
+        <x-sf.empty-state x-show="filteredRows.length === 0" title="Tidak ada pergerakan" description="Coba ubah pencarian/filter kategori, atau pilih brand, outlet, dan rentang tanggal lain." />
     </div>
 
     @php
