@@ -1002,7 +1002,6 @@ class ReportController extends Controller
             ->get();
     }
 
-
     /**
      * @return array<string, mixed>
      */
@@ -1080,6 +1079,8 @@ class ReportController extends Controller
         return [$filters, $brands, $outlets, $outletIds];
     }
 
+    /**
+     * Khusus Kartu Stok (Ringkasan & Detail) -- beda dari outlets() biasa,
      * method ini dipakai sebagai SUMBER fallback outlet_id default (bukan
      * cuma isi dropdown), jadi HARUS dibatasi ke outlet milik user kalau
      * dia bukan view_all_reports -- kalau tidak, user multi-outlet bisa
